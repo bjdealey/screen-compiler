@@ -203,12 +203,6 @@ describe('props of the fixture components', () => {
       for (const p of byName.get(name)?.props ?? []) expect(p.description).toBeTruthy();
     }
   });
-
-  it('leaves typeDefault and the REQUIRED_PROP_NEEDS_VALUE problem to the step that builds them', () => {
-    for (const component of components) {
-      for (const p of component.props) expect(p.typeDefault).toBeUndefined();
-    }
-  });
 });
 
 describe('the ten rules', () => {

@@ -14,6 +14,7 @@ import { Component, createElement, Fragment, type ElementType, type ReactNode } 
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { createMessageHandler, messageOf, type Loader } from './loader.ts';
+import type { StyleStarter } from './styles.ts';
 import { measureNodes, observedElements } from './measure.ts';
 
 // Renders a screen's layout tree in the preview frame and reports where its nodes ended up. It
@@ -247,6 +248,8 @@ export interface RuntimeOptions {
   view: RenderView;
   post(message: PreviewToEditor): void;
   ResizeObserver?: typeof ResizeObserver;
+  /** Applies the owner's CSS when a `load` arrives. */
+  startStyles?: StyleStarter;
 }
 
 /**
@@ -257,17 +260,21 @@ export function createPreviewRuntime(options: RuntimeOptions): (message: EditorT
   const { container, view, post } = options;
   let renderer: Renderer | null = null;
   let waiting: RenderMessage | null = null;
-  const onLoad = createMessageHandler({ post }, (loader) => {
-    renderer = createRenderer({
-      container,
-      view,
-      loader,
-      post,
-      ResizeObserver: options.ResizeObserver,
-    });
-    if (waiting !== null) renderer.render(waiting);
-    waiting = null;
-  });
+  const onLoad = createMessageHandler(
+    { post },
+    (loader) => {
+      renderer = createRenderer({
+        container,
+        view,
+        loader,
+        post,
+        ResizeObserver: options.ResizeObserver,
+      });
+      if (waiting !== null) renderer.render(waiting);
+      waiting = null;
+    },
+    options.startStyles,
+  );
   return (message) => {
     switch (message.type) {
       case 'load':

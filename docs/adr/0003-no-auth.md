@@ -17,7 +17,7 @@ everything in the browser, so the server holds nothing worth protecting with a l
 
 There is no authentication or authorisation, and no cookies or sessions. The API protects
 itself with limits rather than identity: body size, file count, a per-IP rate limit, a job
-queue and a work time limit (CONSTRAINTS.md).
+queue with one job per client, and per-job time and memory limits (CONSTRAINTS.md).
 
 ## Alternatives Considered
 
@@ -26,8 +26,9 @@ queue and a work time limit (CONSTRAINTS.md).
 - Pros: keeps strangers from using the compiler's CPU.
 - Cons: a secret to manage and pass around. It adds friction for the only user, and buys
   little, because the limits already bound the cost.
-- Rejected for V1. If abuse shows up in Railway's metrics, a later version can add it in front
-  of `/api/*` only.
+- Rejected for V1. Every `429` and `503` is logged with a hashed client key. A burst of
+  `503`s sends a Sentry message, so abuse is visible. A later version can then add a
+  password in front of `/api/*` only.
 
 ### Accounts (email links or OAuth)
 

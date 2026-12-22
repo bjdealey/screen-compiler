@@ -16,8 +16,17 @@ open again, and that the server keeps nothing of theirs.
 
 ## Decision
 
-- The project lives in **IndexedDB**: database `screen-compiler`, store `kv`, keys `project`
-  and `analysis`. It saves within a second of each change.
+- The project lives in **IndexedDB**: database `screen-compiler`, store `kv`, keys `project`,
+  `analysis` and `meta`. It saves within a second of each change.
+- **Guarding the only copy:**
+  - The saved project is read back with the same parser as a project file. A record that
+    fails is kept and offered as a download, never overwritten.
+  - Only the tab holding the Web Lock `screen-compiler-project` edits; other tabs are
+    read-only.
+  - A failed save shows a lasting warning.
+  - The editor asks for persistent storage, and shows when the project was last downloaded.
+- The cached analysis is keyed by the app's release as well as the files. A new release never
+  reuses an analysis made by an older analyzer.
 - **Project file:** `<name>.screens.json`, defined in `spec/interfaces.md`. It holds the format
   name, a version, the settings, the files (images as data URLs) and the screens. It leaves the
   analysis out, because that's rebuilt on open. Unknown formats and newer versions are refused

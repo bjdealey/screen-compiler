@@ -11,19 +11,26 @@ Accepted (at Gate 1)
 ## Context
 
 At Define, the owner said their components use plain `.css` imports, CSS modules, Tailwind
-classes and inline styles. The preview has to look like the app, or the product fails its
+classes and inline styles (INTENT.md, answer 8). The preview has to look like the app, or the product fails its
 success test.
 
 ## Decision
 
-- **Plain CSS:** uploaded `.css` files are injected into the preview frame once, when first
-  required, in module evaluation order.
+- **Global stylesheets:** CSS files that no uploaded file imports, such as the app's
+  `index.css` with its resets, fonts and `:root` variables, are applied first. The owner can
+  change which files and their order.
+- **Plain CSS:** a component's `.css` files are applied once, when first required, in module
+  evaluation order.
+- **References inside CSS:** `lightningcss` finds `url()` and `@import` references. The
+  preview swaps uploaded images and fonts for their data URLs, and applies imported uploaded
+  CSS first.
 - **CSS modules:** `lightningcss` on the server scopes each `.module.css` file and returns its
   class map. Requiring the file in the preview gives that map.
 - **Tailwind 4:** when the project's Tailwind setting is on, or on `auto` with a CSS file
   containing `@import "tailwindcss"`, the frame loads the self-hosted `@tailwindcss/browser`
-  runtime. The project's CSS, including any `@theme`, is given to it as Tailwind CSS.
-- **Images** imported by components are uploaded with them. The preview resolves them to data
+  runtime. The files that contain `@import "tailwindcss"` go to it, with any `@theme`, and
+  aren't also applied as plain CSS.
+- **Images and fonts** are uploaded with the components. The preview resolves them to data
   URLs.
 - None of this changes the export: the components keep their own imports in the app.
 

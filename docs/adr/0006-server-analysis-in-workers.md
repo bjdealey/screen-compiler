@@ -17,9 +17,15 @@ The API is public with no sign-in (ADR-0003), and CONSTRAINTS.md caps each job a
 ## Decision
 
 - Jobs run in a pool of `worker_threads`: at most 2 at once and 8 waiting. A full queue
-  answers `503 SERVER_BUSY`.
-- The main thread terminates a worker that passes 10 s, and answers
-  `503 WORK_LIMIT_EXCEEDED`. A stopped worker is replaced.
+  answers `503 SERVER_BUSY`. Each client may have only one job running or waiting, or gets
+  `429 CLIENT_BUSY`, so one client can't fill the queue.
+- Each worker's heap is capped with `resourceLimits.maxOldGenerationSizeMb: 160`, so two
+  workers and the main thread fit in 512 MB.
+- The main thread terminates a worker that passes 10 s. A worker that runs out of memory or
+  crashes is treated the same way. Each answers `503 WORK_LIMIT_EXCEEDED` with the reason,
+  and the worker is replaced.
+- `/healthz` reports `503` until the pool has finished a warm-up job, so a deploy whose
+  workers can't start is never promoted.
 - Each worker loads `@types/react` once. It builds a fresh in-memory compiler host for each
   request from the request's files, and keeps nothing afterwards.
 - The server **parses, compiles, type-checks and formats** uploaded code. It never imports,
@@ -43,5 +49,5 @@ The API is public with no sign-in (ADR-0003), and CONSTRAINTS.md caps each job a
 
 - Each request pays for a new program. The 3 s and 1.5 s targets in CONSTRAINTS.md are set
   for that.
-- The worker pool needs care in tests: the limit and queue tests use a deliberately slow
-  fixture type.
+- The worker pool needs care in tests. The limit and queue tests use a deliberately slow
+  fixture type, and an input at every limit at once.

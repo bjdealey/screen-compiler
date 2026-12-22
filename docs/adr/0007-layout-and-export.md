@@ -28,8 +28,16 @@ components in several ways: plain CSS, CSS modules, Tailwind and inline styles.
   with Prettier.
 - Before returning a file, the API type-checks it against the uploaded files. Imports of
   outside packages are typed `any`.
-- **Two tests hold the promise:** each fixture screen's export passes `tsc --noEmit`, and it
-  renders the same static markup as the clean preview.
+- **Required props always get a value of their type,** built from the type by the analyzer:
+  `[]`, objects with their required keys, `<></>` for elements, and functions returning a
+  value of their return type. Where no value can be built, the component is flagged, and the
+  export's type-check names the prop.
+- **Three checks hold the promise:**
+  - each fixture screen's export type-checks with zero errors, under the same compiler
+    settings the API uses;
+  - it renders the same static markup as the clean preview;
+  - built with Vite in `fixtures/app`, its screenshot matches the clean preview's within 0.1%
+    of pixels. Markup alone can't see CSS.
 
 ## Alternatives Considered
 
@@ -50,7 +58,8 @@ components in several ways: plain CSS, CSS modules, Tailwind and inline styles.
 - Pros: parity by construction.
 - Cons: every keystroke would need a server round trip to generate and compile code, which
   breaks the 100 ms preview budget.
-- Rejected: shared layout code plus the parity test gives the same guarantee, checked in CI.
+- Rejected: shared layout code plus the parity checks give the same guarantee, checked in
+  CI.
 
 ## Consequences
 

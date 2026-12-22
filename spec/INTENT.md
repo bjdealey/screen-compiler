@@ -23,6 +23,14 @@ Confirmed with the owner in the Define interview on 22 December 2026.
 6. **Storage:** in the browser, plus a downloadable project file. The server stores nothing, so no sign-in is needed even at a public address.
 7. **Name:** `screen-compiler`, shown as "Screen Compiler".
 
+## Answers given while writing the spec
+
+8. **Styling** (asked at Define step 4, 22 December 2026). Besides React and each other, the
+   owner's components rely on plain `.css` files, CSS modules, Tailwind classes and inline
+   styles. So V1 widens "self-contained" to cover these: components may import their own `.ts`
+   helpers, CSS, CSS modules, images and fonts, and may use Tailwind 4 classes. An import of
+   any other package still shows a placeholder.
+
 ## Assumptions made without asking
 
 - Screens are laid out as rows, columns and nested groups (flex layout), not free positioning, so the exported code is ordinary JSX.

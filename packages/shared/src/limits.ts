@@ -1,0 +1,14 @@
+/** Limits every part of the product respects. Tests may inject smaller values. */
+export const LIMITS = {
+  maxBodyBytes: 5 * 1024 * 1024,
+  maxTextFiles: 300, // source and css files; assets don't count
+  maxFileBytes: 512 * 1024, // each text file
+  maxProjectBytes: 10 * 1024 * 1024, // the serialized project, assets included
+  maxNodes: 2_000, // per screen
+  maxDepth: 64,
+  workLimitMs: 10_000,
+  workerHeapMb: 160,
+  requestsPerMinute: 60,
+  maxRunningJobs: 2,
+  maxQueuedJobs: 8,
+} as const;

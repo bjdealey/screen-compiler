@@ -150,21 +150,21 @@ builds, tests and deploys a hello-world, and the plan grows it slice by slice.
 
 ## Spec coverage
 
-| SPEC.md section / criterion     | Issues                                                                                                               |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| Project, settings               | shared-project-model, settings-panel                                                                                 |
-| Bringing files in               | shared-paths, web-uploads, library-panel, web-file-reconcile                                                         |
-| Components and props            | analyze-components, analyze-prop-kinds, analyze-type-defaults, inspector                                             |
-| Files the components may import | shared-paths, analyze-modules, analyze-css, preview-module-loader, preview-styles                                    |
-| Layout                          | shared-project-model, web-tree-ops, export-jsx, preview-render-tree                                                  |
-| The editor                      | web-editor-shell, web-api-client, canvas-*, library-panel, layers-panel, inspector, screens-panel, web-project-store |
-| Export                          | export-jsx, export-screen-file, export-typecheck, api-export-endpoint, export-dialog                                 |
-| Storage                         | shared-project-file, web-storage, project-file-ui                                                                    |
-| Pages and API                   | api-http-contract, api-analyze-endpoint, api-export-endpoint, api-security-headers                                   |
-| Security                        | api-privacy, api-worker-pool, preview-entry-protocol, canvas-frame-lifecycle, api-security-headers                   |
-| Testing strategy                | ci-budgets, export-typecheck, markup-parity-test, visual-parity, e2e-editor-flow, e2e-verify-specs                   |
-| Success criteria 1–8            | fixtures-components and the checkpoints above                                                                        |
-| Success criterion 9             | the owner's release acceptance at Gate 2 (no Build issue)                                                            |
+| SPEC.md section / criterion     | Issues                                                    |
+| ------------------------------- | --------------------------------------------------------- |
+| Project, settings               | #3, #38                                                   |
+| Bringing files in               | #5, #39, #33, #40                                         |
+| Components and props            | #11, #12, #13, #35                                        |
+| Files the components may import | #5, #14, #15, #27, #28                                    |
+| Layout                          | #3, #22, #17, #29                                         |
+| The editor                      | #24, #21, #31, #32, #34, #33, #36, #35, #37, #23          |
+| Export                          | #17, #18, #19, #20, #43                                   |
+| Storage                         | #6, #41, #42                                              |
+| Pages and API                   | #7, #16, #20, #26                                         |
+| Security                        | #8, #9, #25, #31, #26                                     |
+| Testing strategy                | #2, #19, #30, #44, #45, #46                               |
+| Success criteria 1–8            | #10 and the checkpoints above                             |
+| Success criterion 9             | the owner's release acceptance at Gate 2 (no Build issue) |
 
 ## Risks and Mitigations
 

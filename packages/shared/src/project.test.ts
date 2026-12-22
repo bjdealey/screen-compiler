@@ -106,6 +106,19 @@ describe('projectSchema', () => {
     expect(ok(project({ files: [file, { ...file }] }))).toBe(false);
   });
 
+  it('does not quote a duplicate path, however long, in its issue message', () => {
+    const long = `${'a'.repeat(5000)}/../b.css`; // not an AppPath, so its own refine fails too
+    const files = [
+      { kind: 'css', path: long, content: '' },
+      { kind: 'css', path: long, content: '' },
+    ];
+    const result = projectSchema.safeParse(project({ files: files as Project['files'] }));
+    expect(result.success).toBe(false);
+    const text = result.success ? '' : JSON.stringify(result.error.issues.map((i) => i.message));
+    expect(text).not.toContain('aaaa');
+    expect(text.length).toBeLessThan(500);
+  });
+
   it('rejects a bad format, version or project name', () => {
     expect(ok({ ...project(), format: 'other' })).toBe(false);
     expect(ok({ ...project(), version: 2 })).toBe(false);

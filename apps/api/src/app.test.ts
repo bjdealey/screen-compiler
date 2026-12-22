@@ -286,6 +286,28 @@ describe('/api limits through the app', () => {
     expect(wide.status).toBe(413);
   });
 
+  test.each([
+    ['a very long path', 'p'.repeat(100_000)],
+    ['a path with ..', '../secret/marker-path.ts'],
+    ['an absolute path', '/etc/marker-path.ts'],
+    ['a path one character over 260', 'a'.repeat(261)],
+  ])('an oversized file with %s gets 413 without repeating the path', async (_name, path) => {
+    const app = appWithRoute({ limits: { ...small, maxBodyBytes: 1_000_000 } });
+    const res = await post(app, body([file(path, 'x'.repeat(11))]));
+    expect(res.status).toBe(413);
+    const text = await res.text();
+    expect(text.length).toBeLessThan(500);
+    expect(text).not.toContain(path.slice(0, 20));
+    expect((JSON.parse(text) as ApiError).error.details).toEqual({ limit: 10 });
+  });
+
+  test('an oversized file with the longest valid path names it', async () => {
+    const app = appWithRoute({ limits: { ...small, maxBodyBytes: 10_000 } });
+    const path = `${'d'.repeat(256)}.ts`.slice(0, 260);
+    const res = await post(app, body([file(path, 'x'.repeat(11))]));
+    expect((await errorOf(res)).details).toEqual({ limit: 10, path });
+  });
+
   test('uses the documented limits by default', async () => {
     const app = appWithRoute();
     const res = await post(app, body([file('a.ts', 'x'.repeat(512 * 1024 + 1))]));

@@ -135,6 +135,14 @@ describe('checkFileLimits', () => {
     );
   });
 
+  test('leaves out a path that is not a valid app path', () => {
+    for (const path of ['../x.ts', '/abs.ts', 'a//b.ts', 'p'.repeat(261)]) {
+      expect(() => checkFileLimits({ files: [file('abcd', path)] }, limits)).toThrowError(
+        expect.objectContaining({ status: 413, details: { limit: 3 } }),
+      );
+    }
+  });
+
   test('leaves out a path that is not text', () => {
     expect(() => checkFileLimits({ files: [{ path: 5, content: 'abcd' }] }, limits)).toThrowError(
       expect.objectContaining({ details: { limit: 3 } }),

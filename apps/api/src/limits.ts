@@ -1,4 +1,4 @@
-import { LIMITS, type Limits } from '@screen-compiler/shared';
+import { LIMITS, appPathSchema, type Limits } from '@screen-compiler/shared';
 import { ApiFailure } from './errors.ts';
 
 export type RequestLimits = Pick<
@@ -111,7 +111,10 @@ export function checkFileLimits(body: unknown, limits: RequestLimits): void {
       content.length > limits.maxFileBytes ||
       encoder.encode(content).length > limits.maxFileBytes
     ) {
-      throw tooLarge(limits.maxFileBytes, typeof path === 'string' ? path : undefined);
+      // The path is the client's string and isn't validated yet, so name the file only when it is
+      // a real AppPath (at most 260 characters); anything else is left out, never echoed.
+      const named = appPathSchema.safeParse(path);
+      throw tooLarge(limits.maxFileBytes, named.success ? named.data : undefined);
     }
   }
 }

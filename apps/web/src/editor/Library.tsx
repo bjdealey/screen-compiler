@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { useEditorState } from './EditorContext.tsx';
 import { ComponentList } from './ComponentList.tsx';
+import { UploadDialog } from './UploadDialog.tsx';
 import { FileList } from './FileList.tsx';
 
 /** The library panel: every uploaded file and every component in them, filtered by one search. */
@@ -8,6 +9,9 @@ export function Library() {
   const files = useEditorState((s) => s.project.files);
   const analysis = useEditorState((s) => s.analysis);
   const [query, setQuery] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const uploadButton = useRef<HTMLButtonElement>(null);
+  const dialogId = useId();
 
   const needle = query.trim().toLowerCase();
   const shownFiles = useMemo(
@@ -34,6 +38,24 @@ export function Library() {
         value={query}
         onChange={(event) => setQuery(event.target.value)}
       />
+      <button
+        ref={uploadButton}
+        type="button"
+        aria-expanded={uploading}
+        aria-controls={uploading ? dialogId : undefined}
+        onClick={() => setUploading((open) => !open)}
+      >
+        Upload
+      </button>
+      {uploading ? (
+        <UploadDialog
+          id={dialogId}
+          onClose={() => {
+            setUploading(false);
+            uploadButton.current?.focus();
+          }}
+        />
+      ) : null}
       <h2>Files</h2>
       <FileList files={shownFiles} />
       <h2>Components</h2>

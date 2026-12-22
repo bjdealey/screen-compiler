@@ -47,6 +47,7 @@ import {
   type TreeLimits,
   type TreeResult,
 } from './treeOps.ts';
+import { checkUpload, withFiles } from './uploads.ts';
 
 /** What the editor shows. Replaced, never mutated, so selectors can compare by reference. */
 export interface EditorState {
@@ -130,6 +131,11 @@ export interface EditorStore {
   // Files and settings.
   /** Adds the file, or replaces the one at its path. */
   putFile: (file: ProjectFile) => ActionResult;
+  /**
+   * Adds all the files or none, as one undo step. A file at a taken path replaces it. When the
+   * project would pass a limit, `error` has one line per problem.
+   */
+  putFiles: (files: ProjectFile[]) => ActionResult;
   removeFile: (path: AppPath) => ActionResult;
   renameFile: (from: AppPath, to: AppPath) => ActionResult;
   updateSettings: (patch: Partial<ProjectSettings>) => ActionResult;
@@ -440,6 +446,21 @@ export function createEditorStore(initial: Project, options: EditorStoreOptions 
       );
       if (problem) return fail(problem.message);
       change(next);
+      return { ok: true };
+    },
+    putFiles(inputs) {
+      const files: ProjectFile[] = [];
+      for (const input of inputs) {
+        const parsed = projectFileSchema.safeParse(input);
+        if (!parsed.success) {
+          return fail(`the file isn't valid: ${parsed.error.issues[0]?.message ?? 'unknown'}`);
+        }
+        files.push(parsed.data);
+      }
+      const problems = checkUpload(state.project, files, allLimits);
+      if (problems.length > 0) return fail(problems.join('\n'));
+      if (files.length === 0) return { ok: true };
+      change(withFiles(state.project, files));
       return { ok: true };
     },
     removeFile(path) {

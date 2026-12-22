@@ -7,6 +7,7 @@ import {
   type ComponentSpec,
   type GroupNode,
   type InstanceNode,
+  type ProjectFile,
   type Project,
   type Screen,
 } from '@screen-compiler/shared';
@@ -628,5 +629,51 @@ describe('node edits', () => {
     expect(grp(store, group).grow).toBe(true);
     expect(store.setGrow(id, false).ok).toBe(true);
     expect(inst(store, id).grow).toBe(false);
+  });
+});
+
+describe('putFiles', () => {
+  const css = (path: string, content = ''): ProjectFile => ({ kind: 'css', path, content });
+
+  test('adds every file as one undo step', () => {
+    const store = createEditorStore({ ...project(), files: [] });
+    expect(store.putFiles([css('a.css'), css('b.css')]).ok).toBe(true);
+    expect(store.getState().project.files.map((f) => f.path)).toEqual(['a.css', 'b.css']);
+    store.undo();
+    expect(store.getState().project.files).toEqual([]);
+  });
+
+  test('replaces a file at a taken path', () => {
+    const store = createEditorStore({ ...project(), files: [] });
+    store.putFiles([css('a.css', 'old')]);
+    store.putFiles([css('a.css', 'new'), css('b.css')]);
+    expect(store.getState().project.files).toEqual([css('a.css', 'new'), css('b.css')]);
+  });
+
+  test('adds nothing when one file is over a limit, and names it', () => {
+    const store = createEditorStore(
+      { ...project(), files: [] },
+      { limits: { maxNodes: 100, maxDepth: 10, maxFileBytes: 10 } },
+    );
+    const result = store.putFiles([css('ok.css'), css('big.css', 'x'.repeat(11))]);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain('big.css');
+    expect(store.getState().project.files).toEqual([]);
+    expect(store.getState().canUndo).toBe(false);
+  });
+
+  test('adds nothing when the files would pass the file count', () => {
+    const store = createEditorStore(
+      { ...project(), files: [] },
+      { limits: { maxNodes: 100, maxDepth: 10, maxTextFiles: 2 } },
+    );
+    expect(store.putFiles([css('a.css'), css('b.css'), css('c.css')]).ok).toBe(false);
+    expect(store.getState().project.files).toEqual([]);
+  });
+
+  test('adds nothing when a file is not valid', () => {
+    const store = createEditorStore({ ...project(), files: [] });
+    expect(store.putFiles([css('a.css'), css('../b.css')]).ok).toBe(false);
+    expect(store.getState().project.files).toEqual([]);
   });
 });

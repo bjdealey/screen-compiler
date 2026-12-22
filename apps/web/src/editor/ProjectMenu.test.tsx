@@ -9,10 +9,13 @@ import {
   serializeProject,
   type Project,
 } from '@screen-compiler/shared';
+import { App } from '../App.tsx';
+import type { AnalyzeInput, AnalyzeResult } from '../api/client.ts';
 import { fakePersistence } from '../project/persistenceFakes.ts';
 import { META_KEY, PROJECT_KEY } from '../project/storage.ts';
 import { createEditorStore } from '../project/store.ts';
 import { EditorStoreProvider, ReadOnlyProvider } from './EditorContext.tsx';
+import { EditorShell } from './EditorShell.tsx';
 import { ProjectMenu } from './ProjectMenu.tsx';
 
 afterEach(cleanup);
@@ -118,7 +121,7 @@ describe('open', () => {
     expect(store.getState().project).toBe(before);
   });
 
-  test('replaces the project and drops the old analysis so it is made again', async () => {
+  test('replaces the project and drops the old analysis', async () => {
     const { store } = setup();
     store.setAnalysis({ components: [], modules: [], styles: [], diagnostics: [] });
     const other = project('Other');
@@ -129,15 +132,6 @@ describe('open', () => {
     expect(store.getState().analysis).toBeNull();
     expect(store.getState().canUndo).toBe(false);
     expect((await screen.findByRole('status')).textContent).toContain('Opened other.screens.json');
-  });
-
-  test('saves the opened project', async () => {
-    const { store, fake } = setup();
-    // The shell saves what the store holds; here the menu's change reaches the store.
-    store.subscribe((state) => fake.persistence.storage.save(state.project));
-    await fake.persistence.storage.load();
-    choose(serializeProject(project('Saved')));
-    await waitFor(() => expect(String(fake.data.get(PROJECT_KEY))).toContain('"name": "Saved"'));
   });
 
   test.each([
@@ -162,7 +156,9 @@ describe('open', () => {
       const listener = vi.fn();
       store.subscribe(listener);
       choose(text);
-      expect((await screen.findByRole('alert')).textContent).toMatch(message);
+      const alert = (await screen.findByRole('alert')).textContent;
+      expect(alert).toContain('other.screens.json');
+      expect(alert).toMatch(message);
       expect(store.getState().project).toBe(before);
       expect(listener).not.toHaveBeenCalled();
     },
@@ -176,7 +172,9 @@ describe('open', () => {
       { kind: 'source', path: 'src/A.tsx', content: 'x'.repeat(LIMITS.maxFileBytes + 1) },
     ];
     choose(serializeProject(big));
-    expect((await screen.findByRole('alert')).textContent).toContain('src/A.tsx');
+    const alert = (await screen.findByRole('alert')).textContent;
+    expect(alert).toContain('other.screens.json');
+    expect(alert).toContain('src/A.tsx');
     expect(store.getState().project).toBe(before);
   });
 });
@@ -239,11 +237,161 @@ describe('read-only tab', () => {
   });
 });
 
+const projectButton = () => screen.getByRole('button', { name: 'Project' });
+
 describe('keyboard', () => {
-  test('Escape closes the menu', () => {
+  test('Escape closes the menu and puts focus back on the Project button', () => {
     setup();
     openMenu();
+    screen.getByRole('button', { name: 'Download project' }).focus();
     fireEvent.keyDown(screen.getByRole('group', { name: 'Project' }), { key: 'Escape' });
     expect(screen.queryByRole('group', { name: 'Project' })).toBeNull();
+    expect(document.activeElement).toBe(projectButton());
+  });
+
+  test('downloading puts focus back on the Project button', () => {
+    setup();
+    openMenu();
+    const download = screen.getByRole('button', { name: 'Download project' });
+    download.focus();
+    fireEvent.click(download);
+    expect(document.activeElement).toBe(projectButton());
+  });
+
+  test('opening a file puts focus back on the Project button', async () => {
+    const { store } = setup();
+    openMenu();
+    fireEvent.click(screen.getByRole('button', { name: 'Open project…' }));
+    choose(serializeProject(project('Other')));
+    await waitFor(() => expect(store.getState().project.name).toBe('Other'));
+    expect(document.activeElement).toBe(projectButton());
+  });
+
+  test('starting a new project puts focus back on the Project button', async () => {
+    const { store } = setup();
+    openMenu();
+    fireEvent.click(screen.getByRole('button', { name: 'New project' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start a new project' }));
+    await waitFor(() => expect(store.getState().project.name).toBe('Untitled'));
+    expect(document.activeElement).toBe(projectButton());
+  });
+
+  test.each([
+    ['Open project…', 'Open project', /replaces the project/],
+    ['New project', 'New project', /clears the copy/],
+  ])(
+    'the %s confirmation takes focus on Cancel, is described by its warning, and Cancel returns focus',
+    (buttonName, dialogName, warning) => {
+      setup();
+      openMenu();
+      const invoker = screen.getByRole('button', { name: buttonName });
+      fireEvent.click(invoker);
+      const dialog = screen.getByRole('alertdialog', { name: dialogName });
+      const cancel = screen.getByRole('button', { name: 'Cancel' });
+      expect(document.activeElement).toBe(cancel);
+      const describedBy = dialog.getAttribute('aria-describedby');
+      expect(describedBy).toBeTruthy();
+      expect(document.getElementById(describedBy ?? '')?.textContent).toMatch(warning);
+      fireEvent.click(cancel);
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(document.activeElement).toBe(invoker);
+    },
+  );
+
+  test('Escape in a confirmation closes the menu and returns focus to the Project button', () => {
+    setup();
+    openMenu();
+    fireEvent.click(screen.getByRole('button', { name: 'New project' }));
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Cancel' }), { key: 'Escape' });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(document.activeElement).toBe(projectButton());
+  });
+
+  test('choosing a file keeps focus in the menu rather than dropping it', () => {
+    setup();
+    openMenu();
+    fireEvent.click(screen.getByRole('button', { name: 'Open project…' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Choose a file to open' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Open project…' }));
+  });
+});
+
+describe('through the editor', () => {
+  const files = (content: string) => [{ kind: 'source', path: 'src/B.tsx', content }] as const;
+  const analysisOk = (): AnalyzeResult => ({
+    status: 'ok',
+    response: { components: [], modules: [], styles: [], diagnostics: [] },
+  });
+
+  test('opening a file asks for a new analysis of the opened files', async () => {
+    const analyze = vi.fn(async (_input: AnalyzeInput) => analysisOk());
+    const store = createEditorStore(project());
+    render(
+      <EditorShell store={store} analyze={analyze} persistence={fakePersistence().persistence} />,
+    );
+    await waitFor(() => expect(analyze).toHaveBeenCalledTimes(1));
+    expect(analyze.mock.calls[0]?.[0].files).toEqual(project().files);
+
+    const other = { ...project('Other'), files: [...files('export const B = 2;')] };
+    choose(serializeProject(other));
+    await waitFor(() => expect(analyze).toHaveBeenCalledTimes(2));
+    expect(analyze.mock.calls[1]?.[0].files).toEqual(other.files);
+    await waitFor(() => expect(store.getState().analysis).not.toBeNull());
+  });
+
+  test('starting a new project asks for a new analysis of the empty project', async () => {
+    const analyze = vi.fn(async (_input: AnalyzeInput) => analysisOk());
+    const store = createEditorStore(project());
+    render(
+      <EditorShell store={store} analyze={analyze} persistence={fakePersistence().persistence} />,
+    );
+    await waitFor(() => expect(analyze).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Project' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New project' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start a new project' }));
+    await waitFor(() => expect(analyze).toHaveBeenCalledTimes(2));
+    expect(analyze.mock.calls[1]?.[0].files).toEqual([]);
+  });
+
+  describe('in the app', () => {
+    const savedProject = (data: Map<string, unknown>) => {
+      const record = data.get(PROJECT_KEY);
+      return typeof record === 'string' ? (JSON.parse(record) as Project) : null;
+    };
+
+    test('opening a file saves the opened project', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => new Response('{}', { status: 500 })),
+      );
+      try {
+        const t = fakePersistence({ initial: { [PROJECT_KEY]: serializeProject(project('Old')) } });
+        render(<App persistence={t.persistence} />);
+        await screen.findByRole('button', { name: 'Project' });
+        const other = { ...project('Opened'), files: [...files('export const B = 2;')] };
+        choose(serializeProject(other));
+        await waitFor(() => expect(savedProject(t.data)?.name).toBe('Opened'));
+        expect(savedProject(t.data)).toEqual(other);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    test('starting a new project saves the empty project and forgets the download time', async () => {
+      const t = fakePersistence({
+        initial: {
+          [PROJECT_KEY]: serializeProject(project('Old')),
+          [META_KEY]: { lastDownloadedAt: '2026-01-02T03:04:05.000Z' },
+        },
+      });
+      render(<App persistence={t.persistence} />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Project' }));
+      fireEvent.click(screen.getByRole('button', { name: 'New project' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Start a new project' }));
+      await waitFor(() => expect(savedProject(t.data)?.name).toBe('Untitled'));
+      expect(savedProject(t.data)).toMatchObject({ files: [], screens: [] });
+      expect(t.data.get(META_KEY)).toEqual({ lastDownloadedAt: null });
+    });
   });
 });

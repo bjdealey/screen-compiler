@@ -52,22 +52,44 @@ export function ProjectMenu({
   readOnlyRef.current = readOnly;
   const menuId = useId();
   const noticeId = useId();
+  const warningId = useId();
   const fileInput = useRef<HTMLInputElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const openButton = useRef<HTMLButtonElement>(null);
+  const newButton = useRef<HTMLButtonElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState<Confirming>(null);
   const [notice, setNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState(false);
   const [lastDownloadedAt, setLastDownloadedAt] = useLastDownloaded(persistence);
 
+  /** Closes the menu and puts focus back on the button that opened it. */
   const close = useCallback(() => {
     setOpen(false);
     setConfirming(null);
+    trigger.current?.focus();
   }, []);
 
   // A tab that stops being the editing one closes the menu at once.
   useEffect(() => {
-    if (readOnly) close();
-  }, [readOnly, close]);
+    if (readOnly) {
+      setOpen(false);
+      setConfirming(null);
+    }
+  }, [readOnly]);
+
+  // A confirmation that appears takes focus, on its safe choice, so it is announced with its
+  // warning and Enter can't confirm by accident.
+  useEffect(() => {
+    if (confirming) cancelButton.current?.focus();
+  }, [confirming]);
+
+  const cancelConfirm = () => {
+    const invoker = confirming === 'new' ? newButton : openButton;
+    setConfirming(null);
+    invoker.current?.focus();
+  };
 
   const download = async () => {
     if (readOnlyRef.current) return;
@@ -87,6 +109,8 @@ export function ProjectMenu({
 
   const chooseFile = () => {
     setConfirming(null);
+    // The confirmation is going away; focus stays in the menu, where it is again after the picker.
+    openButton.current?.focus();
     fileInput.current?.click();
   };
 
@@ -101,7 +125,10 @@ export function ProjectMenu({
       // The tab may have lost the editing lock while the file was read.
       if (readOnlyRef.current) return;
       if (!result.ok) {
-        setNotice({ kind: 'error', messages: result.messages });
+        setNotice({
+          kind: 'error',
+          messages: [`Couldn’t open ${file.name}:`, ...result.messages],
+        });
         return;
       }
       store.setAnalysis(null);
@@ -137,10 +164,11 @@ export function ProjectMenu({
     <div
       className="project-menu"
       onKeyDown={(event) => {
-        if (event.key === 'Escape') close();
+        if (event.key === 'Escape' && open) close();
       }}
     >
       <button
+        ref={trigger}
         type="button"
         aria-expanded={open && !readOnly}
         aria-controls={menuId}
@@ -158,6 +186,7 @@ export function ProjectMenu({
             Download project
           </button>
           <button
+            ref={openButton}
             type="button"
             disabled={busy}
             aria-expanded={confirming === 'open'}
@@ -166,6 +195,7 @@ export function ProjectMenu({
             Open project…
           </button>
           <button
+            ref={newButton}
             type="button"
             disabled={busy}
             aria-expanded={confirming === 'new'}
@@ -174,29 +204,39 @@ export function ProjectMenu({
             New project
           </button>
           {confirming === 'open' ? (
-            <div role="alertdialog" aria-label="Open project" className="project-menu-confirm">
-              <p>
+            <div
+              role="alertdialog"
+              aria-label="Open project"
+              aria-describedby={warningId}
+              className="project-menu-confirm"
+            >
+              <p id={warningId}>
                 Opening a project replaces the project in this editor, and undo can’t bring it back.
                 Download it first if you want to keep it.
               </p>
               <button type="button" onClick={chooseFile}>
                 Choose a file to open
               </button>
-              <button type="button" onClick={() => setConfirming(null)}>
+              <button ref={cancelButton} type="button" onClick={cancelConfirm}>
                 Cancel
               </button>
             </div>
           ) : null}
           {confirming === 'new' ? (
-            <div role="alertdialog" aria-label="New project" className="project-menu-confirm">
-              <p>
+            <div
+              role="alertdialog"
+              aria-label="New project"
+              aria-describedby={warningId}
+              className="project-menu-confirm"
+            >
+              <p id={warningId}>
                 A new project clears the copy saved in this browser, and undo can’t bring it back.
                 Download the project first if you want to keep it.
               </p>
               <button type="button" disabled={busy} onClick={() => void startNew()}>
                 Start a new project
               </button>
-              <button type="button" onClick={() => setConfirming(null)}>
+              <button ref={cancelButton} type="button" onClick={cancelConfirm}>
                 Cancel
               </button>
             </div>

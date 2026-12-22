@@ -139,6 +139,8 @@ export interface EditorStore {
   createScreen: (name: string, frame?: Screen['frame']) => ActionResult<{ id: ScreenId }>;
   renameScreen: (id: ScreenId, name: string) => ActionResult;
   duplicateScreen: (id: ScreenId) => ActionResult<{ id: ScreenId }>;
+  /** Sets the screen's frame size: each side a whole number from 240 to 2560. One undo step. */
+  setScreenFrame: (id: ScreenId, frame: Screen['frame']) => ActionResult;
   deleteScreen: (id: ScreenId) => ActionResult;
   /** Not a project change: it isn't undone. */
   switchScreen: (id: ScreenId) => ActionResult;
@@ -496,6 +498,22 @@ export function createEditorStore(initial: Project, options: EditorStoreOptions 
       const problem = nameProblem(name, id);
       if (problem) return fail(problem);
       change(updateScreens((screens) => screens.map((s) => (s.id === id ? { ...s, name } : s))));
+      return { ok: true };
+    },
+    setScreenFrame(id, frame) {
+      const screen = state.project.screens.find((s) => s.id === id);
+      if (!screen) return fail('no such screen');
+      const sides = [frame.width, frame.height];
+      if (sides.some((n) => !Number.isInteger(n) || n < MIN_SIDE || n > MAX_SIDE)) {
+        return fail(`a frame side is a whole number from ${MIN_SIDE} to ${MAX_SIDE}`);
+      }
+      if (frame.width === screen.frame.width && frame.height === screen.frame.height) {
+        return { ok: true };
+      }
+      const next = { width: frame.width, height: frame.height };
+      change(
+        updateScreens((screens) => screens.map((s) => (s.id === id ? { ...s, frame: next } : s))),
+      );
       return { ok: true };
     },
     duplicateScreen(id) {

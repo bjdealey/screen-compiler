@@ -89,7 +89,66 @@
 }
 .editor-canvas {
   overflow: auto;
+  scrollbar-gutter: stable;
   background: #f4f4f5;
+}
+.canvas-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid #d4d4d8;
+  background: #fff;
+}
+.canvas-toolbar form,
+.canvas-toolbar .canvas-presets {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.canvas-toolbar input[type='number'] {
+  width: 5rem;
+}
+.canvas-problem {
+  margin: 0;
+  color: #991b1b;
+  font-size: 0.875rem;
+}
+.canvas-area {
+  padding: 1rem;
+}
+.preview-stage {
+  position: relative;
+  background: #fff;
+  box-shadow: 0 0 0 1px #d4d4d8;
+}
+.preview-host {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: hidden;
+}
+.preview-host iframe {
+  display: block;
+  background: #fff;
+}
+.canvas-overlay {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.canvas-overlay-box {
+  position: absolute;
+  box-sizing: border-box;
+  cursor: pointer;
+}
+.canvas-overlay-box:hover {
+  outline: 1px solid #2563eb;
+}
+.canvas-overlay-box[data-selected='true'] {
+  outline: 2px solid #2563eb;
+  background: rgba(37, 99, 235, 0.08);
 }
 .library h2 {
   margin: 0.75rem 0 0.25rem;

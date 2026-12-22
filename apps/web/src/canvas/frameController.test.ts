@@ -569,6 +569,35 @@ describe('renders', () => {
   });
 });
 
+describe('scrolling and the pointer', () => {
+  test('scrollBy posts to a loaded frame and to no other', () => {
+    setup();
+    controller.load(payload);
+    const frame = current();
+    controller.scrollBy(1, 2);
+    expect(sentTypes(frame)).toEqual([]);
+    controller.render(screen(), 'edit');
+    start(frame);
+    controller.scrollBy(3, 40);
+    expect(posts(frame)).toHaveBeenLastCalledWith(
+      { type: 'scrollBy', protocol: PREVIEW_PROTOCOL, dx: 3, dy: 40 },
+      '*',
+    );
+  });
+
+  test('setInteractive turns pointer events off for this frame and the next', () => {
+    setup();
+    controller.load(payload);
+    expect(current().style.pointerEvents).toBe('auto');
+    controller.setInteractive(false);
+    expect(current().style.pointerEvents).toBe('none');
+    controller.load(payload);
+    expect(current().style.pointerEvents).toBe('none');
+    controller.setInteractive(true);
+    expect(current().style.pointerEvents).toBe('auto');
+  });
+});
+
 describe("errors from the owner's components", () => {
   test('go to the owner and never to Sentry', () => {
     const capture = vi.mocked(Sentry.captureException);

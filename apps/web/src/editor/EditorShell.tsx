@@ -11,7 +11,7 @@ import { ProjectMenu } from './ProjectMenu.tsx';
 import { Screens } from './Screens.tsx';
 import { Settings } from './Settings.tsx';
 import { useAnalysis } from './useAnalysis.ts';
-import { PreviewFrame } from '../canvas/PreviewFrame.tsx';
+import { Canvas } from '../canvas/Canvas.tsx';
 import { useSaveWarning, useTabState } from './usePersistenceState.ts';
 import { useUndoShortcuts } from './useUndoShortcuts.ts';
 import './editor.css';
@@ -103,7 +103,7 @@ export function EditorShell({ store, analyze, persistence, reloading = false }: 
               </aside>
             </div>
             <main aria-label="Canvas" className="editor-canvas" data-region="canvas">
-              <PreviewFrame />
+              <Canvas />
             </main>
             <aside aria-label="Inspector" className="editor-panel" data-region="inspector">
               <Inspector />

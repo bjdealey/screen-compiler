@@ -94,7 +94,7 @@ export function checkExportSize(body: unknown): void {
 }
 
 /**
- * Throws 413 when the parsed body's `assetPaths` or `aliases` is over its cap. This has to run
+ * Throws 413 when the parsed body's `assetPaths`, `aliases` or settings list is over its cap. This has to run
  * before the schema, which visits every entry of a list and reports each bad one however long the
  * list is: a 5 MB list of them runs the server out of memory. `files` is capped by
  * checkFileLimits.
@@ -104,12 +104,14 @@ export function checkListLimits(body: unknown): void {
   const { assetPaths, aliases, settings } = body as {
     assetPaths?: unknown;
     aliases?: unknown;
-    settings?: { aliases?: unknown } | null;
+    settings?: { aliases?: unknown; globalStyles?: unknown } | null;
   };
   for (const [list, limit] of [
     [assetPaths, LIMITS.maxAssetPaths],
     [aliases, LIMITS.maxAliases],
-    [settings?.aliases, LIMITS.maxAliases], // where an export's aliases are
+    // An export's lists are inside its settings. A global stylesheet is one of the text files.
+    [settings?.aliases, LIMITS.maxAliases],
+    [settings?.globalStyles, LIMITS.maxTextFiles],
   ] as const) {
     if (Array.isArray(list) && list.length > limit) throw tooLarge(limit);
   }

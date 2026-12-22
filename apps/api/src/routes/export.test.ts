@@ -299,17 +299,20 @@ describe('POST /api/export refuses a bad request', () => {
     expect(run).not.toHaveBeenCalled();
   });
 
-  test('with 413 when the settings name too many aliases', async () => {
+  test.each([
+    ['aliases', LIMITS.maxAliases],
+    ['globalStyles', LIMITS.maxTextFiles],
+  ])('with 413 when the settings’ %s list is too long', async (list, limit) => {
     const run = vi.fn();
-    const aliases = Array.from({ length: LIMITS.maxAliases + 1 }, () => ({}));
+    const entries = Array.from({ length: limit + 1 }, () => 0);
 
     const res = await post(createApp({ release, pool: { warm: true, run } }), {
       ...valid,
-      settings: { ...valid.settings, aliases },
+      settings: { ...valid.settings, [list]: entries },
     });
 
     expect(res.status).toBe(413);
-    expect((await errorOf(res)).details).toEqual({ limit: LIMITS.maxAliases });
+    expect((await errorOf(res)).details).toEqual({ limit });
     expect(run).not.toHaveBeenCalled();
   });
 

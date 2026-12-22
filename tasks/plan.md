@@ -47,11 +47,11 @@ builds, tests and deploys a hello-world, and the plan grows it slice by slice.
 
 ### Phase 1: Foundation
 
-1. `ci-budgets`: enforce coverage and bundle-size budgets in CI (high)
-2. `shared-project-model`: the project model and its zod schemas (medium)
-3. `shared-analysis-contract`: the analysis and HTTP API contract, `initialProps`, `propToLiteral` (medium)
-4. `shared-paths`: app paths, uploads, import resolution, export names, global stylesheets (medium)
-5. `shared-project-file`: serialize, parse and limit-check project files (medium)
+1. #2: enforce coverage and bundle-size budgets in CI (high)
+2. #3: the project model and its zod schemas (medium)
+3. #4: the analysis and HTTP API contract, `initialProps`, `propToLiteral` (medium)
+4. #5: app paths, uploads, import resolution, export names, global stylesheets (medium)
+5. #6: serialize, parse and limit-check project files (medium)
 
 ### Checkpoint: Foundation
 
@@ -60,16 +60,16 @@ builds, tests and deploys a hello-world, and the plan grows it slice by slice.
 
 ### Phase 2: API and analyzer
 
-6. `api-http-contract`: documented errors, contract header, request limits, rate limit (high)
-7. `api-privacy`: Sentry settings and request logs that keep uploaded content out (high)
-8. `api-worker-pool`: the bounded `worker_threads` pool (high)
-9. `fixtures-components`: the fixture components every check runs against (low)
-10. `analyze-components`: in-memory compiler host; find exported components (medium)
-11. `analyze-prop-kinds`: props and their kinds (low)
-12. `analyze-type-defaults`: built defaults and `REQUIRED_PROP_NEEDS_VALUE` (low)
-13. `analyze-modules`: CommonJS modules, import tables, unresolved imports (low)
-14. `analyze-css`: CSS modules, `url()` and `@import`, Tailwind flag (medium)
-15. `api-analyze-endpoint`: `POST /api/analyze` in the pool, with `/healthz` readiness (high)
+6. #7: documented errors, contract header, request limits, rate limit (high)
+7. #8: Sentry settings and request logs that keep uploaded content out (high)
+8. #9: the bounded `worker_threads` pool (high)
+9. #10: the fixture components every check runs against (low)
+10. #11: in-memory compiler host; find exported components (medium)
+11. #12: props and their kinds (low)
+12. #13: built defaults and `REQUIRED_PROP_NEEDS_VALUE` (low)
+13. #14: CommonJS modules, import tables, unresolved imports (low)
+14. #15: CSS modules, `url()` and `@import`, Tailwind flag (medium)
+15. #16: `POST /api/analyze` in the pool, with `/healthz` readiness (high)
 
 ### Checkpoint: Analyzer
 
@@ -79,10 +79,10 @@ builds, tests and deploys a hello-world, and the plan grows it slice by slice.
 
 ### Phase 3: Export
 
-16. `export-jsx`: shared `groupStyle`, and JSX from the layout tree (medium)
-17. `export-screen-file`: imports, aliases, Prettier, file path and name (medium)
-18. `export-typecheck`: compiler settings, ambient declarations, the compile test (low)
-19. `api-export-endpoint`: `POST /api/export` in the pool (high)
+16. #17: shared `groupStyle`, and JSX from the layout tree (medium)
+17. #18: imports, aliases, Prettier, file path and name (medium)
+18. #19: compiler settings, ambient declarations, the compile test (low)
+19. #20: `POST /api/export` in the pool (high)
 
 ### Checkpoint: Export
 
@@ -91,16 +91,16 @@ builds, tests and deploys a hello-world, and the plan grows it slice by slice.
 
 ### Phase 4: Editor core and preview
 
-20. `web-api-client`: typed client, retries, analysis queue (medium)
-21. `web-tree-ops`: pure tree operations with limits (low)
-22. `web-project-store`: the project store, screens, undo and redo (medium)
-23. `web-editor-shell`: editor layout, analysis on file changes, shortcuts (medium)
-24. `preview-entry-protocol`: `/preview.html` entry and the `postMessage` protocol (high)
-25. `api-security-headers`: CSPs, CORS on assets, other headers (high)
-26. `preview-module-loader`: evaluate compiled modules in the frame; placeholders (high)
-27. `preview-styles`: global, component and Tailwind CSS in the frame (high)
-28. `preview-render-tree`: render the tree, isolate errors, report rects (medium)
-29. `markup-parity-test`: export markup equals clean preview markup (low)
+20. #21: typed client, retries, analysis queue (medium)
+21. #22: pure tree operations with limits (low)
+22. #23: the project store, screens, undo and redo (medium)
+23. #24: editor layout, analysis on file changes, shortcuts (medium)
+24. #25: `/preview.html` entry and the `postMessage` protocol (high)
+25. #26: CSPs, CORS on assets, other headers (high)
+26. #27: evaluate compiled modules in the frame; placeholders (high)
+27. #28: global, component and Tailwind CSS in the frame (high)
+28. #29: render the tree, isolate errors, report rects (medium)
+29. #30: export markup equals clean preview markup (low)
 
 ### Checkpoint: Preview
 
@@ -109,14 +109,14 @@ builds, tests and deploys a hello-world, and the plan grows it slice by slice.
 
 ### Phase 5: Canvas and panels
 
-30. `canvas-frame-lifecycle`: sandboxed frame, fresh per analysis, replaced on navigation (high)
-31. `canvas-overlay-select`: frame size, scale, zoom, overlay selection, clean preview (medium)
-32. `library-panel`: files and components, search, rename, move, delete (medium)
-33. `canvas-drag-drop`: drag from the library or move nodes, with a drop indicator (medium)
-34. `inspector`: prop controls per kind, group settings, grow (low)
-35. `layers-panel`: outline with drag and full keyboard operation (low)
-36. `screens-panel`: create, rename, duplicate, delete, switch (low)
-37. `settings-panel`: project name, folders, aliases, Tailwind, global stylesheets (medium)
+30. #31: sandboxed frame, fresh per analysis, replaced on navigation (high)
+31. #32: frame size, scale, zoom, overlay selection, clean preview (medium)
+32. #33: files and components, search, rename, move, delete (medium)
+33. #34: drag from the library or move nodes, with a drop indicator (medium)
+34. #35: prop controls per kind, group settings, grow (low)
+35. #36: outline with drag and full keyboard operation (low)
+36. #37: create, rename, duplicate, delete, switch (low)
+37. #38: project name, folders, aliases, Tailwind, global stylesheets (medium)
 
 ### Checkpoint: Canvas
 
@@ -125,11 +125,11 @@ builds, tests and deploys a hello-world, and the plan grows it slice by slice.
 
 ### Phase 6: Files and persistence
 
-38. `web-uploads`: folder, file and paste uploads, with limits (high)
-39. `web-file-reconcile`: dropped props and missing components after a re-analysis (medium)
-40. `web-storage`: IndexedDB autosave, read-back, analysis cache, one editing tab (high)
-41. `project-file-ui`: download, open and new project (high)
-42. `export-dialog`: export with diagnostics, Download and Copy (low)
+38. #39: folder, file and paste uploads, with limits (high)
+39. #40: dropped props and missing components after a re-analysis (medium)
+40. #41: IndexedDB autosave, read-back, analysis cache, one editing tab (high)
+41. #42: download, open and new project (high)
+42. #43: export with diagnostics, Download and Copy (low)
 
 ### Checkpoint: Product complete
 
@@ -138,9 +138,9 @@ builds, tests and deploys a hello-world, and the plan grows it slice by slice.
 
 ### Phase 7: End-to-end
 
-43. `visual-parity`: screenshot parity with `fixtures/app`; Playwright in CI (high)
-44. `e2e-editor-flow`: upload, build, props, export, reload, download, reopen, second tab (low)
-45. `e2e-verify-specs`: API timings, `@smoke` analysis, accessibility (low)
+43. #44: screenshot parity with `fixtures/app`; Playwright in CI (high)
+44. #45: upload, build, props, export, reload, download, reopen, second tab (low)
+45. #46: API timings, `@smoke` analysis, accessibility (low)
 
 ### Checkpoint: Complete
 
@@ -172,11 +172,11 @@ builds, tests and deploys a hello-world, and the plan grows it slice by slice.
 | --------------------------------------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | The estimate is 43.5% of a week's allowance, over the 30% cap (45 issues: 15 high, 17 medium, 13 low; two Build runs) | High   | Already merged where the 5-file cap allows. `budget.mjs` proposes cutting storage, uploads, the canvas and the security headers, which would break the core stories. A better move is to accept two Build runs, or to defer whole stories (the settings panel, visual parity, the `@verify` specs) to "Out of scope" at Gate 1 |
 | Markup or visual parity fails late, after the editor is built                                                         | High   | Shared `groupStyle` ships with the first export issue; the markup parity test lands in Phase 4, before the canvas work                                                                                                                                                                                                         |
-| The worker pool's time and memory tests are slow or flaky                                                             | Medium | Slow-type and at-the-limits fixtures in `api-worker-pool`; limits come from `LIMITS`, so tests can inject smaller values                                                                                                                                                                                                       |
-| The opaque-origin frame can't load Vite's module scripts                                                              | Medium | `api-security-headers` sets `Access-Control-Allow-Origin: *` on `/assets/*`; `visual-parity` proves the frame loads in a real browser                                                                                                                                                                                          |
-| Bundle budgets (250 kB editor, 150 kB preview) broken by zod, Sentry and React                                        | Medium | `ci-budgets` checks them on every PR from the start; Tailwind is a separate chunk                                                                                                                                                                                                                                              |
+| The worker pool's time and memory tests are slow or flaky                                                             | Medium | Slow-type and at-the-limits fixtures in #9; limits come from `LIMITS`, so tests can inject smaller values                                                                                                                                                                                                                      |
+| The opaque-origin frame can't load Vite's module scripts                                                              | Medium | #26 sets `Access-Control-Allow-Origin: *` on `/assets/*`; #44 proves the frame loads in a real browser                                                                                                                                                                                                                         |
+| Bundle budgets (250 kB editor, 150 kB preview) broken by zod, Sentry and React                                        | Medium | #2 checks them on every PR from the start; Tailwind is a separate chunk                                                                                                                                                                                                                                                        |
 | Timing specs (100 ms, 3 s, 1.5 s) flake on CI runners                                                                 | Low    | Tagged `@verify` and run on staging by Verify; CI skips them                                                                                                                                                                                                                                                                   |
-| The TypeScript program per request misses the 3 s analyze target on staging                                           | Medium | Measured by `e2e-verify-specs`; React's types load once per worker                                                                                                                                                                                                                                                             |
+| The TypeScript program per request misses the 3 s analyze target on staging                                           | Medium | Measured by #46; React's types load once per worker                                                                                                                                                                                                                                                                            |
 
 ## Assumptions
 

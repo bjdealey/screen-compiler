@@ -2,7 +2,9 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono, type Context } from 'hono';
 import { CONTRACT_HEADER, CONTRACT_VERSION } from '@screen-compiler/shared';
 import type { Release } from '../../../scripts/release.ts';
+import config from '../../../sentry.config.json' with { type: 'json' };
 import { ApiFailure, internalError, validate, type BodySchema } from './errors.ts';
+import { securityHeaders } from './headers.ts';
 import {
   DEFAULT_LIMITS,
   RateLimiter,
@@ -18,6 +20,8 @@ export interface AppOptions {
   /** The built SPA (apps/web/dist), relative to the working directory. Omit to serve no files. */
   webDist?: string;
   onError?: (error: unknown) => void;
+  /** The Sentry DSN whose ingest origin the editor may connect to. Defaults to sentry.config.json. */
+  sentryDsn?: string;
   /** Tests may inject smaller limits. */
   limits?: Partial<RequestLimits>;
   /** The clock the rate limit reads, in ms. Tests inject their own. */
@@ -48,10 +52,19 @@ export function requestBody<T>(c: Context<ApiEnv>, schema: BodySchema<T>): T {
 }
 
 /** The whole product behind one Railway service: /healthz, /api/* and the SPA. */
-export function createApp({ release, webDist, onError, limits, now }: AppOptions) {
+export function createApp({
+  release,
+  webDist,
+  onError,
+  sentryDsn = config.dsn,
+  limits,
+  now,
+}: AppOptions) {
   const app = new Hono<ApiEnv>();
   const effective: RequestLimits = { ...DEFAULT_LIMITS, ...limits };
   const rateLimiter = new RateLimiter(effective.requestsPerMinute, now);
+
+  app.use('*', securityHeaders(sentryDsn));
 
   // Railway switches traffic to a new deploy only after this returns 2xx; the release smoke
   // check waits until it reports the SHA it just deployed.

@@ -454,6 +454,45 @@ describe('globalStylesheets', () => {
     expect(globalStylesheets(p, styles)).toEqual(['src/index.css']);
   });
 
+  it('reads export-from, multi-line and side-effect imports, and skips type-only ones', () => {
+    const p = project({
+      files: [
+        {
+          kind: 'source',
+          path: 'src/a.tsx',
+          content:
+            "import {\n  a,\n  b,\n} from './one.css';\nexport * from './two.css';\nexport { x } from './three.css';\nimport('./four.css');\nimport type { T } from './five.css';\nexport type { U } from './six.css';",
+        },
+        ...['one', 'two', 'three', 'four', 'five', 'six'].map((name) => ({
+          kind: 'css' as const,
+          path: `src/${name}.css`,
+          content: '',
+        })),
+      ],
+    });
+    const styles = ['one', 'two', 'three', 'four', 'five', 'six'].map((n) => style(`src/${n}.css`));
+    expect(globalStylesheets(p, styles)).toEqual(['src/five.css', 'src/six.css']);
+  });
+
+  it('scans hostile source files in linear time', () => {
+    const hostile = [
+      `import${' '.repeat(100_000)}`,
+      `import${'\n'.repeat(100_000)}x`,
+      'import '.repeat(50_000),
+      `export ${'{ a, '.repeat(30_000)}`,
+    ];
+    const p = project({
+      files: hostile.map((content, i) => ({
+        kind: 'source' as const,
+        path: `src/h${i}.tsx`,
+        content,
+      })),
+    });
+    const started = performance.now();
+    expect(globalStylesheets(p, [style('src/index.css')])).toEqual(['src/index.css']);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
   it('returns an explicit list unchanged', () => {
     const list = ['src/z.css', 'src/a.css'];
     const p = project({ settings: { ...defaultSettings(), globalStyles: list } });

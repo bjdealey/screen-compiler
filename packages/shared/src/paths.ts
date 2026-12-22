@@ -215,15 +215,42 @@ export function screenFilePath(settings: ProjectSettings, screen: Screen): AppPa
   return dir === '' ? file : `${dir}/${file}`;
 }
 
-const IMPORT_FROM = /\b(?:import|export)\s+(?!type\b)(?:[^'"`;]*?\s+from\s*)?['"]([^'"\n]+)['"]/g;
+const IMPORT_KEYWORD = /\b(?:import|export)\b/g;
+const TYPE_ONLY = /^\s+type\b/;
 const IMPORT_CALL = /\b(?:require|import)\s*\(\s*['"]([^'"\n]+)['"]\s*\)/g;
+
+/** How far past an import/export keyword a specifier is looked for: bounds the work per keyword. */
+const IMPORT_CLAUSE_LIMIT = 2000;
+
+/**
+ * The module specifier of a static import or export that starts right after its keyword, or
+ * undefined. `clause` is the text after the keyword; it's read once, left to right.
+ */
+function staticSpecifier(clause: string): string | undefined {
+  if (TYPE_ONLY.test(clause)) return undefined;
+  let end = 0;
+  while (end < clause.length && !`'"\`;`.includes(clause.charAt(end))) end++;
+  const quote = clause.charAt(end);
+  if (quote !== "'" && quote !== '"') return undefined;
+
+  // What precedes the quote is nothing (import 'x') or a clause ending in `from`.
+  const before = clause.slice(0, end).trimEnd();
+  if (before !== '' && !/(?:^|\s|[{},*])from$/.test(before)) return undefined;
+
+  const close = clause.indexOf(quote, end + 1);
+  const specifier = close === -1 ? '' : clause.slice(end + 1, close);
+  return specifier === '' || specifier.includes('\n') ? undefined : specifier;
+}
 
 function importedSpecifiers(source: string): string[] {
   const specifiers: string[] = [];
-  for (const pattern of [IMPORT_FROM, IMPORT_CALL]) {
-    for (const match of source.matchAll(pattern)) {
-      if (match[1] !== undefined) specifiers.push(match[1]);
-    }
+  for (const match of source.matchAll(IMPORT_KEYWORD)) {
+    const start = match.index + match[0].length;
+    const specifier = staticSpecifier(source.slice(start, start + IMPORT_CLAUSE_LIMIT));
+    if (specifier !== undefined) specifiers.push(specifier);
+  }
+  for (const match of source.matchAll(IMPORT_CALL)) {
+    if (match[1] !== undefined) specifiers.push(match[1]);
   }
   return specifiers;
 }

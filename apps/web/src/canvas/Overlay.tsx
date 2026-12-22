@@ -12,6 +12,8 @@ export interface OverlayProps {
   scale: number;
   selection: NodeId[];
   onSelect: (id: NodeId) => void;
+  /** Whether a node can be dragged to a new place; the screen's root can't. */
+  canDrag?: (id: NodeId) => boolean;
   /** The wheel turned over the overlay, in the frame's own pixels. */
   onScroll: (dx: number, dy: number) => void;
 }
@@ -21,7 +23,7 @@ export interface OverlayProps {
  * select the node whose box was clicked (later boxes are nested deeper, so they lie on top), and
  * the wheel is sent to the frame to scroll it.
  */
-export function Overlay({ rects, scale, selection, onSelect, onScroll }: OverlayProps) {
+export function Overlay({ rects, scale, selection, onSelect, canDrag, onScroll }: OverlayProps) {
   const element = useRef<HTMLDivElement>(null);
   const scroll = useRef(onScroll);
   scroll.current = onScroll;
@@ -57,6 +59,7 @@ export function Overlay({ rects, scale, selection, onSelect, onScroll }: Overlay
             width: rect.width * scale,
             height: rect.height * scale,
           }}
+          draggable={canDrag?.(rect.id) ?? false}
           onClick={() => onSelect(rect.id)}
         />
       ))}

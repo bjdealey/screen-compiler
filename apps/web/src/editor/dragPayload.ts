@@ -5,6 +5,7 @@ export const COMPONENT_DRAG_TYPE = 'application/x-screen-compiler-component';
 
 /** Marks a drag as "this component", carrying the ref of the file and export it comes from. */
 export function setDraggedComponent(data: DataTransfer, ref: ComponentRef): void {
+  draggedNodeId = null;
   data.setData(COMPONENT_DRAG_TYPE, JSON.stringify(ref));
   data.effectAllowed = 'copy';
 }
@@ -29,8 +30,23 @@ export function readDraggedComponent(data: DataTransfer): ComponentRef | null {
 /** The drag data type of a node already in the tree, set by the layers panel. */
 export const NODE_DRAG_TYPE = 'application/x-screen-compiler-node';
 
+// The browser hides a drag's data until the drop, so the id of the node being dragged is kept
+// here for the panels it passes over, which must not offer to drop it inside itself.
+let draggedNodeId: string | null = null;
+
+/** The node being dragged right now, or null when none is (or the drag is of a component). */
+export function currentDraggedNode(): string | null {
+  return draggedNodeId;
+}
+
+/** Forgets the node being dragged: call when a drag ends or lands. */
+export function endNodeDrag(): void {
+  draggedNodeId = null;
+}
+
 /** Marks a drag as "this node of the tree". */
 export function setDraggedNode(data: DataTransfer, id: string): void {
+  draggedNodeId = id;
   data.setData(NODE_DRAG_TYPE, id);
   data.effectAllowed = 'move';
 }

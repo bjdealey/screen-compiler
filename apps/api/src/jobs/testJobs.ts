@@ -1,11 +1,20 @@
 import { resourceLimits, threadId } from 'node:worker_threads';
-import type { JobHandlers } from './worker.ts';
+import type { JobHandlers } from './run.ts';
+
+let remembered: unknown;
 
 /** Job kinds for the pool's tests: each one misbehaves in one way. */
 export const handlers: JobHandlers = {
   echo: (payload) => payload,
   /** Which worker ran this, and the limits it started with. */
   info: () => ({ threadId, maxOldGenerationSizeMb: resourceLimits.maxOldGenerationSizeMb }),
+  /** Leaves state behind in a module variable and a global, and reports what it found there. */
+  leak: (payload) => {
+    const seen = { module: remembered, global: (globalThis as { leaked?: unknown }).leaked };
+    remembered = payload;
+    (globalThis as { leaked?: unknown }).leaked = payload;
+    return { ...seen, threadId };
+  },
   /** Waits until the main thread sets the first slot of a shared buffer. */
   gate: async (payload) => {
     const flag = new Int32Array((payload as { gate: SharedArrayBuffer }).gate);

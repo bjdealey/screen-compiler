@@ -6,6 +6,7 @@ import {
   liftNode,
   moveNode,
   nestNode,
+  updateNode,
   wrapNodes,
   type TreeResult,
 } from './treeOps.ts';
@@ -251,5 +252,31 @@ describe('limits', () => {
       { maxNodes: 2, maxDepth: 64 },
     );
     expect(result).toEqual({ ok: false, error: expect.stringContaining('at most 2 nodes') });
+  });
+});
+
+describe('updateNode', () => {
+  test('replaces one node and keeps the rest shared', () => {
+    const a = inst('a');
+    const b = inst('b');
+    const tree = group('root', [a, b]);
+    const result = updateNode(tree, 'b', (n) => ({ ...n, grow: true }));
+    if (!result.ok) throw new Error(result.error);
+    expect(result.root.children[0]).toBe(a);
+    expect((result.root.children[1] as InstanceNode).grow).toBe(true);
+    expect(tree.children[1]).toBe(b);
+  });
+
+  test('returns the same root when nothing changes, and refuses a missing node', () => {
+    const tree = group('root', [inst('a')]);
+    const same = updateNode(tree, 'a', (n) => n);
+    expect(same.ok && same.root).toBe(tree);
+    expect(updateNode(tree, 'zzz', (n) => n)).toEqual({ ok: false, error: 'no node "zzz"' });
+  });
+
+  test("refuses a replacement that changes the node's id or type", () => {
+    const tree = group('root', [inst('a')]);
+    expect(updateNode(tree, 'a', (n) => ({ ...n, id: 'x' })).ok).toBe(false);
+    expect(updateNode(tree, 'a', () => group('a')).ok).toBe(false);
   });
 });

@@ -1,9 +1,12 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { productName } from '@screen-compiler/shared';
 import type { EditorStore } from '../project/store.ts';
 import type { AnalyzeInput, AnalyzeResult } from '../api/client.ts';
 import { EditorStoreProvider } from './EditorContext.tsx';
+import { Inspector } from './Inspector.tsx';
+import { Library } from './Library.tsx';
 import { Screens } from './Screens.tsx';
+import { Settings } from './Settings.tsx';
 import { useAnalysis } from './useAnalysis.ts';
 import { useUndoShortcuts } from './useUndoShortcuts.ts';
 import './editor.css';
@@ -18,6 +21,7 @@ export interface EditorShellProps {
 export function EditorShell({ store, analyze }: EditorShellProps) {
   const { outdated, error } = useAnalysis(store, analyze);
   useUndoShortcuts(store);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   useEffect(() => {
     document.title = productName;
   }, []);
@@ -27,7 +31,20 @@ export function EditorShell({ store, analyze }: EditorShellProps) {
       <div className="editor">
         <header className="editor-header">
           <h1>{productName}</h1>
+          <button
+            type="button"
+            aria-expanded={settingsOpen}
+            aria-controls="project-settings"
+            onClick={() => setSettingsOpen((open) => !open)}
+          >
+            Settings
+          </button>
         </header>
+        {settingsOpen ? (
+          <div id="project-settings" className="editor-settings">
+            <Settings />
+          </div>
+        ) : null}
         {outdated ? (
           <div role="alert" className="editor-banner">
             This editor is out of date. Reload the page to keep working.
@@ -44,11 +61,15 @@ export function EditorShell({ store, analyze }: EditorShellProps) {
         <div className="editor-body">
           <div className="editor-left">
             <Screens />
-            <aside aria-label="Library" className="editor-panel" data-region="library" />
+            <aside aria-label="Library" className="editor-panel" data-region="library">
+              <Library />
+            </aside>
             <aside aria-label="Layers" className="editor-panel" data-region="layers" />
           </div>
           <main aria-label="Canvas" className="editor-canvas" data-region="canvas" />
-          <aside aria-label="Inspector" className="editor-panel" data-region="inspector" />
+          <aside aria-label="Inspector" className="editor-panel" data-region="inspector">
+            <Inspector />
+          </aside>
         </div>
       </div>
     </EditorStoreProvider>

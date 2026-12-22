@@ -3,7 +3,10 @@ import {
   checkLimits,
   initialProps,
   projectFileSchema,
+  projectNameSchema,
   projectSettingsSchema,
+  propNameSchema,
+  propValueSchema,
   renameFile as renameProjectFile,
   screenComponentName,
   screenNameSchema,
@@ -17,6 +20,7 @@ import {
   type Project,
   type ProjectFile,
   type ProjectSettings,
+  type PropValue,
   type Screen,
   type ScreenId,
   type AppPath,
@@ -38,6 +42,7 @@ import {
   moveNode,
   nestNode,
   wrapNodes,
+  updateNode,
   type Placement,
   type TreeLimits,
   type TreeResult,
@@ -58,6 +63,37 @@ export interface EditorState {
 
 export type ActionResult<T extends object = object> =
   ({ ok: true } & T) | { ok: false; error: string };
+
+/** The group settings the inspector edits. */
+export type GroupSettingsPatch = Partial<
+  Pick<GroupNode, 'direction' | 'gap' | 'padding' | 'align' | 'justify' | 'wrap'>
+>;
+
+const GROUP_OPTIONS = {
+  direction: ['row', 'column'],
+  align: ['start', 'center', 'end', 'stretch'],
+  justify: ['start', 'center', 'end', 'space-between'],
+} as const;
+const MAX_SPACING = 256;
+
+/** Why `patch` isn't a valid set of group settings, or null. */
+function groupPatchProblem(patch: GroupSettingsPatch): string | null {
+  for (const [key, value] of Object.entries(patch)) {
+    if (key === 'direction' || key === 'align' || key === 'justify') {
+      const options: readonly unknown[] = GROUP_OPTIONS[key];
+      if (!options.includes(value)) return `${key} must be one of ${options.join(', ')}`;
+    } else if (key === 'gap' || key === 'padding') {
+      if (!Number.isInteger(value) || (value as number) < 0 || (value as number) > MAX_SPACING) {
+        return `${key} is a whole number from 0 to ${MAX_SPACING}`;
+      }
+    } else if (key === 'wrap') {
+      if (typeof value !== 'boolean') return 'wrap is on or off';
+    } else {
+      return `"${key}" isn't a group setting`;
+    }
+  }
+  return null;
+}
 
 export interface EditorStoreOptions {
   /** Makes node and screen ids. Defaults to `crypto.randomUUID`. */
@@ -82,12 +118,22 @@ export interface EditorStore {
   wrapNodes: (ids: NodeId[]) => ActionResult<{ id: NodeId }>;
   deleteNode: (id: NodeId) => ActionResult;
 
+  // Edits to one node, on the current screen. Each is one undo step.
+  /** Sets an instance's prop, or unsets it when `value` is null. */
+  setProp: (id: NodeId, name: string, value: PropValue | null) => ActionResult;
+  /** Sets an instance's node-like children to text; empty text leaves it an empty drop zone. */
+  setChildrenText: (id: NodeId, text: string) => ActionResult;
+  /** Changes a group's settings. */
+  updateGroup: (id: NodeId, patch: GroupSettingsPatch) => ActionResult;
+  setGrow: (id: NodeId, grow: boolean) => ActionResult;
+
   // Files and settings.
   /** Adds the file, or replaces the one at its path. */
   putFile: (file: ProjectFile) => ActionResult;
   removeFile: (path: AppPath) => ActionResult;
   renameFile: (from: AppPath, to: AppPath) => ActionResult;
   updateSettings: (patch: Partial<ProjectSettings>) => ActionResult;
+  renameProject: (name: string) => ActionResult;
 
   // Screens.
   createScreen: (name: string, frame?: Screen['frame']) => ActionResult<{ id: ScreenId }>;
@@ -234,6 +280,7 @@ export function createEditorStore(initial: Project, options: EditorStoreOptions 
     if (!screen) return fail('there is no screen open');
     const result = run(screen.root);
     if (!result.ok) return fail(result.error);
+    if (result.root === screen.root) return { ok: true };
     change(
       updateScreens((screens) =>
         screens.map((s) => (s.id === screen.id ? { ...s, root: result.root } : s)),
@@ -241,6 +288,25 @@ export function createEditorStore(initial: Project, options: EditorStoreOptions 
       selectAfter !== undefined ? { selection: [selectAfter] } : {},
     );
     return { ok: true };
+  }
+
+  /**
+   * Replaces one node of the current screen. `replace` returns the new node, the same node when
+   * nothing changes, or a string saying why it can't.
+   */
+  function editNode(id: NodeId, replace: (node: LayoutNode) => LayoutNode | string): ActionResult {
+    let refusal: string | null = null;
+    const result = editTree((root) =>
+      updateNode(root, id, (node) => {
+        const next = replace(node);
+        if (typeof next === 'string') {
+          refusal = next;
+          return node;
+        }
+        return next;
+      }),
+    );
+    return refusal !== null ? fail(refusal) : result;
   }
 
   /** Why `name` can't be used for the screen `exceptId`, or null. */
@@ -305,6 +371,55 @@ export function createEditorStore(initial: Project, options: EditorStoreOptions 
     },
     deleteNode: (id) => editTree((root) => deleteNode(root, id, limits)),
 
+    setProp(id, name, value) {
+      if (!propNameSchema.safeParse(name).success) return fail(`"${name}" isn't a prop name`);
+      if (value !== null) {
+        const parsed = propValueSchema.safeParse(value);
+        if (!parsed.success)
+          return fail(`the value isn't valid: ${parsed.error.issues[0]?.message}`);
+      }
+      return editNode(id, (node) => {
+        if (node.type !== 'instance') return "only a component's props can be set";
+        const has = Object.prototype.hasOwnProperty.call(node.props, name);
+        if (value === null) {
+          if (!has) return node;
+          const rest = { ...node.props };
+          delete rest[name];
+          return { ...node, props: rest };
+        }
+        if (has && JSON.stringify(node.props[name]) === JSON.stringify(value)) return node;
+        return { ...node, props: { ...node.props, [name]: value } };
+      });
+    },
+    setChildrenText(id, text) {
+      return editNode(id, (node) => {
+        if (node.type !== 'instance') return "only a component's children can be text";
+        if (node.children === null) return "this component doesn't take children";
+        if (Array.isArray(node.children) && node.children.length > 0) {
+          return 'remove the nodes inside it before setting text';
+        }
+        const children = text === '' ? [] : text;
+        if (children === node.children || (text === '' && Array.isArray(node.children))) {
+          return node;
+        }
+        return { ...node, children };
+      });
+    },
+    updateGroup(id, patch) {
+      const problem = groupPatchProblem(patch);
+      if (problem) return fail(problem);
+      return editNode(id, (node) => {
+        if (node.type !== 'group') return 'only a group has these settings';
+        const changed = (Object.keys(patch) as (keyof GroupSettingsPatch)[]).some(
+          (key) => node[key] !== patch[key],
+        );
+        return changed ? { ...node, ...patch } : node;
+      });
+    },
+    setGrow(id, grow) {
+      return editNode(id, (node) => (node.grow === grow ? node : { ...node, grow }));
+    },
+
     putFile(input) {
       const parsed = projectFileSchema.safeParse(input);
       if (!parsed.success) {
@@ -351,6 +466,15 @@ export function createEditorStore(initial: Project, options: EditorStoreOptions 
         return { ok: true };
       }
       change({ ...state.project, settings: merged.data });
+      return { ok: true };
+    },
+    renameProject(name) {
+      const parsed = projectNameSchema.safeParse(name);
+      if (!parsed.success) {
+        return fail(`the project's name ${parsed.error.issues[0]?.message ?? 'is invalid'}`);
+      }
+      if (name === state.project.name) return { ok: true };
+      change({ ...state.project, name });
       return { ok: true };
     },
 

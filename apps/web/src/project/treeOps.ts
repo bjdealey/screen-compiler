@@ -253,3 +253,22 @@ export function deleteNode(root: GroupNode, id: NodeId, limits: TreeLimits = LIM
   if (path.length === 0) return fail("the screen's root can't be deleted");
   return finish(take(root, path), limits);
 }
+
+/**
+ * Replaces one node with `replace(node)`, keeping its place in the tree. Returns the root
+ * unchanged (same reference) when `replace` hands back the node it was given.
+ */
+export function updateNode(
+  root: GroupNode,
+  id: NodeId,
+  replace: (node: LayoutNode) => LayoutNode,
+): TreeResult {
+  const path = findPath(root, id);
+  if (!path) return fail(`no node "${id}"`);
+  const before = nodeAt(root, path);
+  const after = replace(before);
+  if (after === before) return { ok: true, root };
+  if (after.id !== id || after.type !== before.type)
+    return fail("a node's id and type can't change");
+  return { ok: true, root: updateAt(root, path, () => after) };
+}

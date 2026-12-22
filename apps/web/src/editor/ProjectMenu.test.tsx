@@ -135,6 +135,29 @@ describe('open', () => {
     expect((await screen.findByRole('status')).textContent).toContain('Opened other.screens.json');
   });
 
+  test('forgets the download time, which belonged to the project that was replaced', async () => {
+    const { store, fake } = setup({
+      initial: { [META_KEY]: { lastDownloadedAt: '2026-01-02T03:04:05.000Z' } },
+    });
+    await screen.findByText(new Date('2026-01-02T03:04:05.000Z').toLocaleString());
+    choose(serializeProject(project('Older')));
+    await waitFor(() => expect(store.getState().project.name).toBe('Older'));
+    expect(fake.data.get(META_KEY)).toEqual({ lastDownloadedAt: null });
+    expect(await screen.findByText(/Not downloaded yet/)).toBeTruthy();
+    expect(screen.queryByText(/Last downloaded/)).toBeNull();
+  });
+
+  test('keeps the download time when the file is refused', async () => {
+    const { fake } = setup({
+      initial: { [META_KEY]: { lastDownloadedAt: '2026-01-02T03:04:05.000Z' } },
+    });
+    await screen.findByText(new Date('2026-01-02T03:04:05.000Z').toLocaleString());
+    choose('nope');
+    await screen.findByRole('alert');
+    expect(fake.data.get(META_KEY)).toEqual({ lastDownloadedAt: '2026-01-02T03:04:05.000Z' });
+    expect(screen.getByText(/Last downloaded/)).toBeTruthy();
+  });
+
   test.each([
     ['not JSON', 'nope', /not valid JSON/],
     ['not a project', '{"a":1}', /not a Screen Compiler project/],
@@ -240,21 +263,94 @@ describe('a tab that takes over editing', () => {
     );
   });
 
-  test('a download made here is not undone by a read that began earlier', async () => {
-    const { fake, saveFile } = setup({ initial: { [META_KEY]: T0 } });
-    await screen.findByText(new Date(T0.lastDownloadedAt).toLocaleString());
+  const NEW_TIME = '2026-03-04T05:06:07.000Z';
+  const shown = (iso: string) => new Date(iso).toLocaleString();
+  const deferred = <T,>() => {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((done) => {
+      resolve = done;
+    });
+    return { promise, resolve };
+  };
+
+  test('a download made here is not undone by a read that began before it and ends after it', async () => {
+    const { fake } = setup({ initial: { [META_KEY]: T0 } });
+    await screen.findByText(shown(T0.lastDownloadedAt));
+    const stale = deferred<string | null>();
+    vi.spyOn(fake.persistence.meta, 'readLastDownloadedAt').mockReturnValueOnce(stale.promise);
+    // The lock change starts a read; it is waiting on the old record.
+    act(() => fake.tab.set('editing'));
     openMenu();
     fireEvent.click(screen.getByRole('button', { name: 'Download project' }));
-    // A lock change right after the click reads the record while the new time is being written.
-    act(() => fake.tab.set('editing'));
-    await waitFor(() =>
-      expect(fake.data.get(META_KEY)).toEqual({ lastDownloadedAt: '2026-03-04T05:06:07.000Z' }),
-    );
+    await waitFor(() => expect(fake.data.get(META_KEY)).toEqual({ lastDownloadedAt: NEW_TIME }));
     await act(async () => {});
-    expect(saveFile).toHaveBeenCalledTimes(1);
-    expect(screen.getByText(/Last downloaded/).textContent).toContain(
-      new Date('2026-03-04T05:06:07.000Z').toLocaleString(),
+    expect(screen.getByText(/Last downloaded/).textContent).toContain(shown(NEW_TIME));
+    await act(async () => stale.resolve(T0.lastDownloadedAt));
+    expect(screen.getByText(/Last downloaded/).textContent).toContain(shown(NEW_TIME));
+    expect(screen.getByText(/Last downloaded/).textContent).not.toContain(
+      shown(T0.lastDownloadedAt),
     );
+  });
+
+  test('a read that ends while the download is still being recorded does not undo it', async () => {
+    const { fake } = setup({ initial: { [META_KEY]: T0 } });
+    await screen.findByText(shown(T0.lastDownloadedAt));
+    const writing = deferred<boolean>();
+    vi.spyOn(fake.persistence.meta, 'writeLastDownloadedAt').mockReturnValueOnce(writing.promise);
+    const stale = deferred<string | null>();
+    vi.spyOn(fake.persistence.meta, 'readLastDownloadedAt').mockReturnValueOnce(stale.promise);
+    openMenu();
+    fireEvent.click(screen.getByRole('button', { name: 'Download project' }));
+    // The read begins after the download was started, and ends while it is still being written.
+    act(() => fake.tab.set('editing'));
+    await act(async () => stale.resolve(T0.lastDownloadedAt));
+    expect(screen.getByText(/Last downloaded/).textContent).toContain(shown(NEW_TIME));
+    await act(async () => writing.resolve(true));
+    expect(screen.getByText(/Last downloaded/).textContent).toContain(shown(NEW_TIME));
+  });
+
+  test('a read that began while the download was being recorded does not undo it once it is recorded', async () => {
+    const { fake } = setup({ initial: { [META_KEY]: T0 } });
+    await screen.findByText(shown(T0.lastDownloadedAt));
+    const writing = deferred<boolean>();
+    vi.spyOn(fake.persistence.meta, 'writeLastDownloadedAt').mockReturnValueOnce(writing.promise);
+    const stale = deferred<string | null>();
+    vi.spyOn(fake.persistence.meta, 'readLastDownloadedAt').mockReturnValueOnce(stale.promise);
+    openMenu();
+    fireEvent.click(screen.getByRole('button', { name: 'Download project' }));
+    act(() => fake.tab.set('editing'));
+    // The record is written, and only then does the read come back with what it found before.
+    await act(async () => writing.resolve(true));
+    await act(async () => stale.resolve(T0.lastDownloadedAt));
+    expect(screen.getByText(/Last downloaded/).textContent).toContain(shown(NEW_TIME));
+  });
+
+  test('starting a new project is not undone by a read that began before it', async () => {
+    const { fake, store } = setup({ initial: { [META_KEY]: T0 } });
+    await screen.findByText(shown(T0.lastDownloadedAt));
+    const stale = deferred<string | null>();
+    vi.spyOn(fake.persistence.meta, 'readLastDownloadedAt').mockReturnValueOnce(stale.promise);
+    act(() => fake.tab.set('editing'));
+    openMenu();
+    fireEvent.click(screen.getByRole('button', { name: 'New project' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start a new project' }));
+    await waitFor(() => expect(store.getState().project.name).toBe('Untitled'));
+    await act(async () => stale.resolve(T0.lastDownloadedAt));
+    expect(screen.getByText(/Not downloaded yet/)).toBeTruthy();
+  });
+
+  test('a read that begins after the download was recorded is believed', async () => {
+    const { fake } = setup({ initial: { [META_KEY]: T0 } });
+    await screen.findByText(shown(T0.lastDownloadedAt));
+    openMenu();
+    fireEvent.click(screen.getByRole('button', { name: 'Download project' }));
+    await waitFor(() => expect(fake.data.get(META_KEY)).toEqual({ lastDownloadedAt: NEW_TIME }));
+    await act(async () => {});
+    // The other tab recorded a later download, and this one takes over.
+    const later = '2026-05-06T07:08:09.000Z';
+    fake.data.set(META_KEY, { lastDownloadedAt: later });
+    act(() => fake.tab.set('editing'));
+    expect(await screen.findByText(shown(later))).toBeTruthy();
   });
 });
 

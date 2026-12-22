@@ -5,6 +5,7 @@ import {
   openProjectFile,
   projectDownload,
   saveTextFile,
+  startNewProject,
 } from '../project/projectFileActions.ts';
 import { useEditorStore, useReadOnly } from './EditorContext.tsx';
 
@@ -29,7 +30,7 @@ type Notice = { kind: 'done' | 'error'; messages: string[] } | null;
  */
 function useLastDownloaded(persistence: Persistence | undefined, readOnly: boolean) {
   const [at, setAt] = useState<string | null>(null);
-  /** Bumped by every change made here, so that an older read can't undo it. */
+  /** Bumped when a change made here is done, so that a read that began before it can't undo it. */
   const changes = useRef(0);
   const writing = useRef(0);
   useEffect(() => {
@@ -50,7 +51,6 @@ function useLastDownloaded(persistence: Persistence | undefined, readOnly: boole
   }, [persistence, readOnly]);
   const record = useCallback(
     async (next: string | null) => {
-      changes.current += 1;
       writing.current += 1;
       setAt(next);
       try {
@@ -62,7 +62,12 @@ function useLastDownloaded(persistence: Persistence | undefined, readOnly: boole
     },
     [persistence],
   );
-  return [at, record] as const;
+  /** Shows that there is no download time, for a change made elsewhere that has already saved it. */
+  const forget = useCallback(() => {
+    changes.current += 1;
+    setAt(null);
+  }, []);
+  return [at, record, forget] as const;
 }
 
 /**
@@ -91,7 +96,10 @@ export function ProjectMenu({
   const [confirming, setConfirming] = useState<Confirming>(null);
   const [notice, setNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState(false);
-  const [lastDownloadedAt, recordLastDownloaded] = useLastDownloaded(persistence, readOnly);
+  const [lastDownloadedAt, recordLastDownloaded, forgetLastDownloaded] = useLastDownloaded(
+    persistence,
+    readOnly,
+  );
 
   /** Closes the menu and puts focus back on the button that opened it. */
   const close = useCallback(() => {
@@ -161,6 +169,9 @@ export function ProjectMenu({
         });
         return;
       }
+      // The download time belongs to the project that was here, not the one that is opened.
+      await recordLastDownloaded(null);
+      if (readOnlyRef.current) return;
       store.setAnalysis(null);
       store.replaceProject(result.project);
       close();
@@ -174,12 +185,10 @@ export function ProjectMenu({
     if (readOnlyRef.current) return;
     setBusy(true);
     try {
-      const project = newProject();
-      await persistence?.storage.startNew(project);
+      const project = persistence ? await startNewProject(persistence) : newProject();
       // The tab may have lost the editing lock while the copy was cleared.
       if (readOnlyRef.current) return;
-      await recordLastDownloaded(null);
-      if (readOnlyRef.current) return;
+      forgetLastDownloaded();
       store.setAnalysis(null);
       store.replaceProject(project);
       close();

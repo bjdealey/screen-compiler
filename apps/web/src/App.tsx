@@ -5,7 +5,7 @@ import { UnreadableProject } from './editor/UnreadableProject.tsx';
 import { useTabState } from './editor/usePersistenceState.ts';
 import type { Persistence } from './project/persistence.ts';
 import type { LoadResult } from './project/storage.ts';
-import { newProject } from './project/projectFileActions.ts';
+import { newProject, startNewProject } from './project/projectFileActions.ts';
 import { createEditorStore, type EditorStore } from './project/store.ts';
 import { whenSettled } from './project/tabLock.ts';
 
@@ -121,8 +121,7 @@ export function App({ persistence }: AppProps) {
   const tab = useTabState(persistence);
   const startNew = useCallback(async () => {
     if (!persistence) return;
-    const project = newProject();
-    await persistence.storage.startNew(project);
+    const project = await startNewProject(persistence);
     setSession({ kind: 'editing', store: createEditorStore(project) });
   }, [persistence]);
 

@@ -8,6 +8,7 @@ import {
   serializeProject,
   type Project,
 } from '@screen-compiler/shared';
+import type { Persistence } from './persistence.ts';
 import { projectFileName } from './storage.ts';
 
 /** A project with no files and no screens: what "new project" starts from. */
@@ -20,6 +21,19 @@ export function newProject(): Project {
     files: [],
     screens: [],
   };
+}
+
+/**
+ * Starts a new project: forgets when the old one was downloaded, then replaces the browser's
+ * copy with a fresh project, which it returns. The time goes first so that a run cut short
+ * between the two says "Not downloaded yet" rather than claiming a backup of a project that
+ * isn't there. Every way of starting a new project goes through this.
+ */
+export async function startNewProject(persistence: Persistence): Promise<Project> {
+  const project = newProject();
+  await persistence.meta.writeLastDownloadedAt(null);
+  await persistence.storage.startNew(project);
+  return project;
 }
 
 export interface ProjectDownload {

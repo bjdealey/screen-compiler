@@ -12,7 +12,10 @@ import {
   openProjectText,
   projectDownload,
   saveTextFile,
+  startNewProject,
 } from './projectFileActions.ts';
+import { fakePersistence } from './persistenceFakes.ts';
+import { META_KEY, PROJECT_KEY } from './storage.ts';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -26,6 +29,35 @@ describe('newProject', () => {
     expect(newProject()).toMatchObject({
       format: PROJECT_FORMAT,
       version: PROJECT_VERSION,
+      name: 'Untitled',
+      files: [],
+      screens: [],
+    });
+  });
+});
+
+describe('startNewProject', () => {
+  const T0 = { lastDownloadedAt: '2026-01-02T03:04:05.000Z' };
+
+  test('forgets the download time, then replaces the saved copy with an empty project', async () => {
+    const t = fakePersistence({ initial: { [PROJECT_KEY]: '{"a":1}', [META_KEY]: T0 } });
+    const startNew = vi.spyOn(t.persistence.storage, 'startNew');
+    const seenAtStart: unknown[] = [];
+    startNew.mockImplementation(async () => {
+      seenAtStart.push(t.data.get(META_KEY));
+    });
+    const started = await startNewProject(t.persistence);
+    expect(started).toEqual(newProject());
+    expect(startNew).toHaveBeenCalledWith(started);
+    // The time was already gone when the saved copy was replaced.
+    expect(seenAtStart).toEqual([{ lastDownloadedAt: null }]);
+    expect(t.data.get(META_KEY)).toEqual({ lastDownloadedAt: null });
+  });
+
+  test('saves the empty project', async () => {
+    const t = fakePersistence({ initial: { [PROJECT_KEY]: '{"a":1}', [META_KEY]: T0 } });
+    await startNewProject(t.persistence);
+    expect(JSON.parse(String(t.data.get(PROJECT_KEY)))).toMatchObject({
       name: 'Untitled',
       files: [],
       screens: [],

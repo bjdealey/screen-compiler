@@ -13,7 +13,12 @@ import {
 } from '@screen-compiler/shared';
 import { App } from './App.tsx';
 import { fakePersistence } from './project/persistenceFakes.ts';
-import { PROJECT_KEY, SAVE_FAILED_MESSAGE, UNAVAILABLE_MESSAGE } from './project/storage.ts';
+import {
+  META_KEY,
+  PROJECT_KEY,
+  SAVE_FAILED_MESSAGE,
+  UNAVAILABLE_MESSAGE,
+} from './project/storage.ts';
 import { READ_ONLY_REASON } from './project/tabLock.ts';
 
 afterEach(cleanup);
@@ -154,6 +159,22 @@ describe('with persistence', () => {
       await screen.findByLabelText('Canvas');
       expect(saved(t.data)?.name).toBe('Untitled');
       expect(screenNames()).toEqual([]);
+    });
+
+    test('replacing it forgets the download time, so the new project isn’t called downloaded', async () => {
+      const t = fakePersistence({
+        initial: {
+          [PROJECT_KEY]: record,
+          [META_KEY]: { lastDownloadedAt: '2026-01-02T03:04:05.000Z' },
+        },
+      });
+      render(<App persistence={t.persistence} />);
+      await screen.findByRole('link', { name: /Download the saved copy/ });
+      fireEvent.click(screen.getByRole('button', { name: /new project/ }));
+      await screen.findByLabelText('Canvas');
+      expect(t.data.get(META_KEY)).toEqual({ lastDownloadedAt: null });
+      expect(await screen.findByText(/Not downloaded yet/)).toBeTruthy();
+      expect(screen.queryByText(/Last downloaded/)).toBeNull();
     });
 
     test('is not replaced by a change made while it is shown', async () => {

@@ -445,6 +445,56 @@ describe('a worker that dies while idle', () => {
   });
 });
 
+describe('a pool that has lost workers', () => {
+  function withMarker<T>(module: string, run: (handlers: URL) => Promise<T>): Promise<T> {
+    const directory = mkdtempSync(join(tmpdir(), 'pool-test-'));
+    const handlers = new URL(module, import.meta.url);
+    handlers.searchParams.set('marker', join(directory, 'claimed'));
+    return run(handlers).finally(() => rmSync(directory, { recursive: true, force: true }));
+  }
+
+  test(
+    'starts its workers again after a startup failure, without any job asking',
+    () =>
+      withMarker('./failFirstJobs.ts', async (handlers) => {
+        const pool = makePool({ handlers, size: 1, startupBackoffMs: 100 });
+        await expect.poll(() => pool.warm, { timeout: 10_000 }).toBe(true);
+        expect(pool.spawned).toBe(2);
+        expect(pool.workers).toBe(1);
+        await expect(pool.run('a', 'echo', 'up')).resolves.toBe('up');
+      }),
+    20_000,
+  );
+
+  test(
+    'replaces a worker that died while idle once the backoff has passed',
+    () =>
+      withMarker('./dyingOnceJobs.ts', async (handlers) => {
+        const pool = makePool({ handlers, size: 1, startupBackoffMs: 100 });
+        await expect.poll(() => pool.spawned >= 2 && pool.warm, { timeout: 10_000 }).toBe(true);
+        expect(pool.spawned).toBe(2);
+        await expect(pool.run('a', 'echo', 'up')).resolves.toBe('up');
+      }),
+    20_000,
+  );
+
+  test('does not start workers on its own before the backoff has passed', async () => {
+    const pool = makePool({ handlers: DYING_HANDLERS, size: 1, startupBackoffMs: 60_000 });
+    await expect.poll(() => pool.workers, { timeout: 5_000 }).toBe(0);
+    await sleep(300);
+    expect(pool.spawned).toBe(1);
+  });
+
+  test('starts nothing once it is closed, even with a backoff pending', async () => {
+    const pool = makePool({ handlers: DYING_HANDLERS, size: 1, startupBackoffMs: 200 });
+    await expect.poll(() => pool.workers, { timeout: 5_000 }).toBe(0);
+    await pool.close();
+    await sleep(500);
+    expect(pool.spawned).toBe(1);
+    expect(pool.workers).toBe(0);
+  });
+});
+
 describe('the queue while workers are missing', () => {
   test('never holds more than maxQueued jobs, even with fewer than size running', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'pool-test-'));

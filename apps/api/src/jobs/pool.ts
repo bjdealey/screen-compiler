@@ -92,7 +92,7 @@ function workLimit(reason: WorkLimitReason): ApiFailure {
  * job). A worker that dies or hangs before it is ready, or dies without a job, is a broken
  * server, not a client's job being too big: its job fails with a plain Error (a 500), the
  * waiting jobs fail when no worker is left, and no worker is started again until a backoff has
- * passed.
+ * passed. When it has, the missing workers start without waiting for a job to ask.
  */
 export class WorkerPool {
   readonly limits: Readonly<Required<Omit<PoolOptions, 'handlers'>>>;
@@ -107,6 +107,8 @@ export class WorkerPool {
   private closed = false;
   private startupFailures = 0;
   private noSpawnUntil = 0;
+  /** Starts the workers that are missing once a backoff has passed; at most one is ever set. */
+  private retryTimer?: NodeJS.Timeout;
 
   constructor(options: PoolOptions = {}) {
     this.limits = {
@@ -163,6 +165,7 @@ export class WorkerPool {
   /** Stops every worker and fails what hasn't finished. */
   async close(): Promise<void> {
     this.closed = true;
+    this.clearRetry();
     const failure = new Error('The worker pool is closed.');
     for (const job of this.queue.splice(0)) job.reject(failure);
     const stopping: Promise<number>[] = [];
@@ -265,6 +268,7 @@ export class WorkerPool {
     // A worker that did a job works: the pool's startup trouble, if any, is over.
     this.startupFailures = 0;
     this.noSpawnUntil = 0;
+    this.clearRetry();
     this.retire(slot);
     if (message.ok) job.resolve(message.result);
     else job.reject(new Error(message.message));
@@ -311,6 +315,34 @@ export class WorkerPool {
       this.limits.maxBackoffMs,
     );
     this.noSpawnUntil = Date.now() + backoff;
+    this.scheduleRetry();
+  }
+
+  /**
+   * Nothing else starts workers while the pool is idle, so when the backoff ends the pool brings
+   * itself back up to `size`: without this, one failed start at boot would leave /healthz at 503
+   * until a request happened to arrive. The timer never keeps the server alive.
+   */
+  private scheduleRetry(): void {
+    this.clearRetry();
+    if (this.closed) return;
+    const timer = setTimeout(
+      () => {
+        if (this.retryTimer !== timer) return;
+        this.retryTimer = undefined;
+        // A timer can fire a hair before Date.now() reaches the deadline: wait out the rest.
+        if (Date.now() < this.noSpawnUntil) this.scheduleRetry();
+        else this.pump();
+      },
+      Math.max(0, this.noSpawnUntil - Date.now()),
+    );
+    timer.unref();
+    this.retryTimer = timer;
+  }
+
+  private clearRetry(): void {
+    clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
   }
 
   private failQueued(failure: Error): void {

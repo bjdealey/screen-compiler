@@ -61,8 +61,37 @@ export interface BodySchema<T> {
 }
 
 interface ZodIssueLike {
+  code: string;
   path: readonly PropertyKey[];
   message: string;
+}
+
+/**
+ * What each zod issue code is called in the 422 body. Zod's own messages quote the client's
+ * input back (an unknown key, a bad value), and `message` never holds uploaded content, so
+ * only the project's own `custom` messages, written in its schemas, are passed through.
+ */
+const ISSUE_MESSAGES: Record<string, string> = {
+  invalid_type: 'is missing or has the wrong type',
+  too_big: 'is too big or too long',
+  too_small: 'is too small or too short',
+  invalid_format: 'is not in the expected format',
+  not_multiple_of: 'is not a multiple of the step this endpoint takes',
+  unrecognized_keys: 'has a key this endpoint doesn’t take',
+  invalid_union: 'doesn’t match any of the shapes this endpoint takes',
+  invalid_key: 'has a key that isn’t allowed',
+  invalid_element: 'has an entry that isn’t allowed',
+  invalid_value: 'is not one of the values this endpoint takes',
+};
+const FALLBACK_MESSAGE = 'is not valid';
+
+/** Most issues and longest path segment a 422 repeats: a client picks the keys, so cap them. */
+const MAX_ISSUES = 20;
+const MAX_SEGMENT = 40;
+
+function pathSegment(segment: PropertyKey): string {
+  const text = String(segment);
+  return text.length > MAX_SEGMENT ? `${text.slice(0, MAX_SEGMENT)}…` : text;
 }
 
 /** Checks a request body against its schema, or throws 422 VALIDATION_ERROR with the issues. */
@@ -70,9 +99,10 @@ export function validate<T>(schema: BodySchema<T>, body: unknown): T {
   const result = schema.safeParse(body);
   if (result.success) return result.data;
   throw new ApiFailure('VALIDATION_ERROR', 'The request doesn’t match what this endpoint takes.', {
-    issues: result.error.issues.map((issue) => ({
-      path: issue.path.map(String).join('.'),
-      message: issue.message,
+    issues: result.error.issues.slice(0, MAX_ISSUES).map((issue) => ({
+      path: issue.path.map(pathSegment).join('.'),
+      message:
+        issue.code === 'custom' ? issue.message : (ISSUE_MESSAGES[issue.code] ?? FALLBACK_MESSAGE),
     })),
   });
 }

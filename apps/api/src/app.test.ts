@@ -167,6 +167,26 @@ describe('/api request checks', () => {
     expect(issues.every((i) => typeof i.message === 'string')).toBe(true);
   });
 
+  test('a 422 never repeats an unknown key or an invalid value from the body', async () => {
+    const key = 'const secret = 42';
+    const value = 'hunter2-not-a-path/../';
+    const res = await post(
+      appWithRoute(),
+      JSON.stringify({
+        files: [{ kind: 'source', path: value, content: 'x', [key]: 1 }],
+        assetPaths: [value, 7],
+        aliases: [],
+      }),
+    );
+    expect(res.status).toBe(422);
+    const text = await res.text();
+    expect(text).toContain('VALIDATION_ERROR');
+    expect(text).toContain('has a key this endpoint doesn’t take');
+    expect(text).not.toContain(key);
+    expect(text).not.toContain('secret');
+    expect(text).not.toContain('hunter2');
+  });
+
   test('an unexpected throw gets 500 INTERNAL_ERROR, reported, without its message', async () => {
     const seen: unknown[] = [];
     const app = createApp({ release: dev, onError: (e) => seen.push(e) });
@@ -180,7 +200,10 @@ describe('/api request checks', () => {
     });
     expect(res.status).toBe(500);
     expect(res.headers.get('cache-control')).toBe('no-store');
-    expect(JSON.stringify(await res.json())).not.toContain('secret detail');
+    const error = await errorOf(res);
+    expect(error.code).toBe('INTERNAL_ERROR');
+    expect(error.message.length).toBeGreaterThan(0);
+    expect(JSON.stringify(error)).not.toContain('secret detail');
     expect(seen).toHaveLength(1);
   });
 
@@ -200,7 +223,10 @@ describe('/api request checks', () => {
     });
     const res = await app.request('/boom');
     expect(res.status).toBe(500);
-    expect(await res.text()).not.toContain('secret detail');
+    const error = await errorOf(res);
+    expect(error.code).toBe('INTERNAL_ERROR');
+    expect(error.message.length).toBeGreaterThan(0);
+    expect(JSON.stringify(error)).not.toContain('secret detail');
     expect(seen).toHaveLength(1);
   });
 });
@@ -266,6 +292,30 @@ describe('/api limits through the app', () => {
     expect((await errorOf(res)).details).toEqual({ limit: 512 * 1024, path: 'a.ts' });
     const ok = await post(app, body([file('a.ts', 'x'.repeat(512 * 1024))]));
     expect(ok.status).toBe(200);
+  });
+
+  test('the documented body limit is 5 MB: exactly that passes, one byte more gets 413', async () => {
+    const app = appWithRoute();
+    const limit = 5 * 1024 * 1024;
+    const atLimit = validBody + ' '.repeat(limit - validBody.length);
+    expect(new TextEncoder().encode(atLimit).length).toBe(limit);
+    expect((await post(app, atLimit)).status).toBe(200);
+    const res = await post(app, atLimit + ' ');
+    expect(res.status).toBe(413);
+    const error = await errorOf(res);
+    expect(error.code).toBe('PAYLOAD_TOO_LARGE');
+    expect(error.details).toEqual({ limit });
+  });
+
+  test('the documented file count is 300: 300 pass, 301 get 413', async () => {
+    const app = appWithRoute();
+    const files = (n: number) => Array.from({ length: n }, (_, i) => file(`f${i}.ts`, 'x'));
+    expect((await post(app, body(files(300)))).status).toBe(200);
+    const res = await post(app, body(files(301)));
+    expect(res.status).toBe(413);
+    const error = await errorOf(res);
+    expect(error.code).toBe('PAYLOAD_TOO_LARGE');
+    expect(error.details).toEqual({ limit: 300 });
   });
 });
 

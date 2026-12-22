@@ -37,6 +37,21 @@ export interface LockManagerLike {
   ): Promise<unknown>;
 }
 
+/** Resolves with the state as soon as the browser has said whether this tab may edit. */
+export function whenSettled(lock: TabLock): Promise<TabState> {
+  return new Promise((resolve) => {
+    const now = lock.getState();
+    if (now.mode !== 'checking') {
+      resolve(now);
+      return;
+    }
+    const stop = lock.subscribe((state) => {
+      stop();
+      resolve(state);
+    });
+  });
+}
+
 function browserLocks(): LockManagerLike | undefined {
   return typeof navigator === 'undefined' ? undefined : (navigator.locks as LockManagerLike);
 }

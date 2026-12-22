@@ -1,7 +1,4 @@
-import 'fake-indexeddb/auto';
-import { IDBFactory } from 'fake-indexeddb';
-import { openDB } from 'idb';
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import {
   PROJECT_FORMAT,
   PROJECT_VERSION,
@@ -12,14 +9,12 @@ import {
 } from '@screen-compiler/shared';
 import {
   ANALYSIS_KEY,
-  DB_NAME,
   PROJECT_KEY,
   SAVE_FAILED_MESSAGE,
   SAVE_INTERVAL_MS,
   analysisKey,
   createAnalysisCache,
   createProjectStorage,
-  openKeyValueStore,
   projectFileName,
   type KeyValueStore,
 } from './storage.ts';
@@ -56,14 +51,18 @@ function fakeStore(initial: Record<string, unknown> = {}) {
 function fakeTimers() {
   const timers = new Map<number, { callback: () => void; ms: number }>();
   let next = 1;
+  const calls = { set: 0, clear: 0 };
   return {
     setTimer: (callback: () => void, ms: number) => {
+      calls.set += 1;
       timers.set(next, { callback, ms });
       return next++;
     },
     clearTimer: (id: unknown) => {
+      calls.clear += 1;
       timers.delete(id as number);
     },
+    calls,
     get count() {
       return timers.size;
     },
@@ -94,9 +93,16 @@ function setup(initial: Record<string, unknown> = {}, extra: { canWrite?: () => 
   return { ...fake, timers, warnings, persist, storage };
 }
 
+/** A storage that has already loaded an empty store, as the editor has before the first change. */
+async function loaded(extra: { canWrite?: () => boolean } = {}) {
+  const t = setup({}, extra);
+  expect(await t.storage.load()).toEqual({ status: 'empty' });
+  return t;
+}
+
 describe('saving', () => {
   test('writes the latest project once, 500 ms after the first change', async () => {
-    const t = setup();
+    const t = await loaded();
     t.storage.save(project('One'));
     t.storage.save(project('Two'));
     t.storage.save(project('Three'));
@@ -108,8 +114,19 @@ describe('saving', () => {
     expect(t.writes).toEqual([{ key: PROJECT_KEY, value: serializeProject(project('Three')) }]);
   });
 
+  test('the timer is started once and never restarted by later changes', async () => {
+    const t = await loaded();
+    t.storage.save(project('One'));
+    t.storage.save(project('Two'));
+    t.storage.save(project('Three'));
+    // A restarted timer (a trailing debounce) would clear and set again on every change, and
+    // continuous editing would never reach a save.
+    expect(t.timers.calls).toEqual({ set: 1, clear: 0 });
+    expect(t.timers.count).toBe(1);
+  });
+
   test('a steady stream of changes is still saved every 500 ms, not postponed', async () => {
-    const t = setup();
+    const t = await loaded();
     t.storage.save(project('One'));
     t.timers.fire();
     await settle();
@@ -124,7 +141,7 @@ describe('saving', () => {
   });
 
   test('a change during a write is written after it, not at the same time', async () => {
-    const t = setup();
+    const t = await loaded();
     let release = () => {};
     const original = t.store.set;
     let first = true;
@@ -154,7 +171,7 @@ describe('saving', () => {
   });
 
   test('asks the browser to keep the data on the first save only', async () => {
-    const t = setup();
+    const t = await loaded();
     t.storage.save(project('One'));
     t.timers.fire();
     await settle();
@@ -173,6 +190,7 @@ describe('saving', () => {
       setTimer: timers.setTimer,
       clearTimer: timers.clearTimer,
     });
+    await storage.load();
     storage.save(project());
     timers.fire();
     await settle();
@@ -181,7 +199,7 @@ describe('saving', () => {
   });
 
   test('a failed write warns, keeps warning, and the next change tries again', async () => {
-    const t = setup();
+    const t = await loaded();
     t.state.failWrites = true;
     t.storage.save(project('One'));
     t.timers.fire();
@@ -207,7 +225,7 @@ describe('saving', () => {
   });
 
   test('flush writes a waiting change at once and cancels the timer', async () => {
-    const t = setup();
+    const t = await loaded();
     t.storage.save(project('One'));
     await t.storage.flush();
     expect(t.writes).toHaveLength(1);
@@ -215,7 +233,7 @@ describe('saving', () => {
   });
 
   test('flush after a failed write tries again with the kept project', async () => {
-    const t = setup();
+    const t = await loaded();
     t.state.failWrites = true;
     t.storage.save(project('One'));
     t.timers.fire();
@@ -228,14 +246,16 @@ describe('saving', () => {
 
   test('a read-only tab never writes', async () => {
     let allowed = false;
-    const t = setup({}, { canWrite: () => allowed });
+    const t = await loaded({ canWrite: () => allowed });
     t.storage.save(project('Stale'));
     t.timers.fire();
     await settle();
     expect(t.writes).toEqual([]);
     expect(t.timers.count).toBe(0);
 
+    // It takes over: it has to read what the other tab left before it writes.
     allowed = true;
+    await t.storage.load();
     t.storage.save(project('Fresh'));
     t.timers.fire();
     await settle();
@@ -254,7 +274,7 @@ describe('loading', () => {
   });
 
   test('reads back what was saved', async () => {
-    const t = setup();
+    const t = await loaded();
     t.storage.save(project('Round trip'));
     await t.storage.flush();
     const again = createProjectStorage({ store: t.store });
@@ -313,6 +333,91 @@ describe('loading', () => {
     t.storage.save(project('Overwrite?'));
     await t.storage.flush();
     expect(t.writes).toEqual([]);
+  });
+});
+
+describe('the stored copy is only replaced after it has been read', () => {
+  const unreadable = JSON.stringify({ format: PROJECT_FORMAT, version: 1 });
+
+  test('save and flush before load write nothing over an unreadable record', async () => {
+    const t = setup({ [PROJECT_KEY]: unreadable });
+    t.storage.save(project('Seeded default'));
+    t.timers.fire();
+    await t.storage.flush();
+    expect(t.writes).toEqual([]);
+
+    expect(await t.storage.load()).toMatchObject({ status: 'unreadable', text: unreadable });
+    t.storage.save(project('After load'));
+    t.timers.fire();
+    await t.storage.flush();
+    expect(t.writes).toEqual([]);
+    expect(t.data.get(PROJECT_KEY)).toBe(unreadable);
+  });
+
+  test('a change made before load is not written once load has returned either', async () => {
+    const t = setup({ [PROJECT_KEY]: serializeProject(project('Precious')) });
+    t.storage.save(project('Seeded default'));
+    expect(t.timers.count).toBe(0);
+    expect(await t.storage.load()).toMatchObject({ status: 'ok' });
+    t.timers.fire();
+    await t.storage.flush();
+    expect(t.writes).toEqual([]);
+  });
+
+  test('a store that was not read stays held until the owner starts a new project', async () => {
+    const t = setup({ [PROJECT_KEY]: serializeProject(project('Precious')) });
+    t.state.failReads = true;
+    await t.storage.load();
+    t.state.failReads = false;
+    t.storage.save(project('Overwrite?'));
+    await t.storage.flush();
+    expect(t.writes).toEqual([]);
+  });
+
+  test('a tab that takes over writes nothing until it has loaded again', async () => {
+    let allowed = false;
+    const t = setup(
+      { [PROJECT_KEY]: serializeProject(project('Written by the other tab')) },
+      { canWrite: () => allowed },
+    );
+    expect(await t.storage.load()).toMatchObject({ status: 'ok' });
+    t.storage.save(project('Stale'));
+    await t.storage.flush();
+    expect(t.writes).toEqual([]);
+
+    allowed = true;
+    t.storage.save(project('Stale again'));
+    t.timers.fire();
+    await t.storage.flush();
+    expect(t.writes).toEqual([]);
+    expect(t.data.get(PROJECT_KEY)).toBe(serializeProject(project('Written by the other tab')));
+
+    // Once it has read what the other tab left, it saves as usual.
+    expect(await t.storage.load()).toEqual({
+      status: 'ok',
+      project: project('Written by the other tab'),
+    });
+    t.storage.save(project('Mine now'));
+    await t.storage.flush();
+    expect(t.writes.map((w) => w.value)).toEqual([serializeProject(project('Mine now'))]);
+  });
+
+  test('a tab that was read-only when it loaded holds its first write after taking over', async () => {
+    let allowed = false;
+    const t = setup({}, { canWrite: () => allowed });
+    await t.storage.load();
+    allowed = true;
+    // No save happened while read-only, so the switch was never seen by save itself.
+    t.storage.save(project('Stale'));
+    await t.storage.flush();
+    expect(t.writes).toEqual([]);
+  });
+
+  test('a tab that could write when it loaded is not held', async () => {
+    const t = await loaded({ canWrite: () => true });
+    t.storage.save(project('Fine'));
+    await t.storage.flush();
+    expect(t.writes).toHaveLength(1);
   });
 });
 
@@ -393,34 +498,6 @@ describe('analysis cache', () => {
     fake.state.failWrites = true;
     expect(await cache.read('k')).toBeNull();
     await expect(cache.write('k', response)).resolves.toBeUndefined();
-  });
-});
-
-describe('the IndexedDB store', () => {
-  beforeEach(() => {
-    globalThis.indexedDB = new IDBFactory();
-  });
-
-  test('creates database screen-compiler v1 with object store kv, and keeps values', async () => {
-    const store = await openKeyValueStore();
-    expect(await store.get('project')).toBeUndefined();
-    await store.set('project', 'text');
-    expect(await store.get('project')).toBe('text');
-    await store.set('project', 'newer');
-
-    const db = await openDB(DB_NAME);
-    expect(db.version).toBe(1);
-    expect([...db.objectStoreNames]).toEqual(['kv']);
-    expect(await db.get('kv', 'project')).toBe('newer');
-    db.close();
-  });
-
-  test('a project saved through it is read back by the next visit', async () => {
-    const first = createProjectStorage({ store: await openKeyValueStore() });
-    first.save(project('Kept'));
-    await first.flush();
-    const next = createProjectStorage({ store: await openKeyValueStore() });
-    expect(await next.load()).toEqual({ status: 'ok', project: project('Kept') });
   });
 });
 

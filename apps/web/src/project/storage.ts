@@ -67,7 +67,11 @@ export interface ProjectStorageOptions {
 }
 
 export interface ProjectStorage {
-  /** Reads the saved project. Call once, before `save`. */
+  /**
+   * Reads the saved project. Nothing is written until this has returned `ok` or `empty` (or
+   * `startNew` has run), and again after the tab takes over editing from another one: `save` and
+   * `flush` before then write nothing, so a record that couldn't be read is never replaced.
+   */
   load: () => Promise<LoadResult>;
   /** Saves this project soon (see SAVE_INTERVAL_MS). Only the latest one is written. */
   save: (project: Project) => void;
@@ -107,8 +111,14 @@ export function createProjectStorage(options: ProjectStorageOptions): ProjectSto
   const canWrite = options.canWrite ?? (() => true);
 
   let warning: string | null = null;
-  /** Set while the stored record must not be overwritten. */
-  let held = false;
+  /**
+   * Set while the stored record must not be overwritten: from the start until `load` has read
+   * it, after a record that couldn't be read, and after this tab takes over from another one
+   * (its copy is stale until it has loaded again).
+   */
+  let held = true;
+  /** What `canWrite()` last said, to notice a read-only tab becoming the editing one. */
+  let lastCanWrite: boolean | null = null;
   let pending: Project | null = null;
   let timer: unknown = null;
   let writing: Promise<void> | null = null;
@@ -118,6 +128,16 @@ export function createProjectStorage(options: ProjectStorageOptions): ProjectSto
     if (next === warning) return;
     warning = next;
     options.onWarning?.(next);
+  };
+
+  /** A tab that was read-only and can now write holds its writes until it has loaded again. */
+  const checkTakeover = () => {
+    const now = canWrite();
+    if (now && lastCanWrite === false) {
+      held = true;
+      pending = null;
+    }
+    lastCanWrite = now;
   };
 
   const askToPersist = () => {
@@ -143,6 +163,7 @@ export function createProjectStorage(options: ProjectStorageOptions): ProjectSto
   function startWriting(): Promise<void> {
     if (writing) return writing;
     const run = async (): Promise<boolean> => {
+      checkTakeover();
       if (!pending || held) return true;
       if (!canWrite()) {
         // A read-only tab's copy is out of date: it must never replace the editing tab's.
@@ -181,19 +202,34 @@ export function createProjectStorage(options: ProjectStorageOptions): ProjectSto
 
   return {
     async load() {
+      // Taken before the read: if this tab becomes the editing one during it, what was read may
+      // be older than the other tab's last write, so the next save waits for another load.
+      const couldWrite = canWrite();
+      held = true;
+      pending = null;
+      if (timer !== null) {
+        clearTimer(timer);
+        timer = null;
+      }
+      if (writing) await writing;
       let record: unknown;
       try {
         record = await store.get(PROJECT_KEY);
       } catch (error) {
-        held = true;
         setWarning(UNAVAILABLE_MESSAGE);
         return { status: 'unavailable', message: errorText(error) };
       }
-      if (record === undefined) return { status: 'empty' };
+      lastCanWrite = couldWrite;
+      if (record === undefined) {
+        held = false;
+        return { status: 'empty' };
+      }
       const text = recordText(record);
       const parsed = typeof record === 'string' ? parseProjectFile(record) : undefined;
-      if (parsed?.ok) return { status: 'ok', project: parsed.project };
-      held = true;
+      if (parsed?.ok) {
+        held = false;
+        return { status: 'ok', project: parsed.project };
+      }
       return {
         status: 'unreadable',
         reason: parsed ? parsed.reason : 'NOT_JSON',
@@ -206,12 +242,14 @@ export function createProjectStorage(options: ProjectStorageOptions): ProjectSto
     },
 
     save(project) {
+      checkTakeover();
       if (held) return;
       pending = project;
       schedule();
     },
 
     async flush() {
+      checkTakeover();
       if (timer !== null) {
         clearTimer(timer);
         timer = null;
@@ -222,6 +260,7 @@ export function createProjectStorage(options: ProjectStorageOptions): ProjectSto
 
     async startNew(project) {
       held = false;
+      lastCanWrite = canWrite();
       pending = project;
       if (timer !== null) {
         clearTimer(timer);

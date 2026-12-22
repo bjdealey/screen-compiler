@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import type { PathAlias, ProjectFile } from '@screen-compiler/shared';
 import { analyze, type AnalyzeInput, type AnalyzeResult } from '../api/client.ts';
 import { createAnalysisQueue } from '../api/analysisQueue.ts';
+import type { Persistence } from '../project/persistence.ts';
 import type { EditorStore } from '../project/store.ts';
+import { analysisKey } from '../project/storage.ts';
 
 export interface AnalysisStatus {
   /** The API has a newer contract: the owner must reload. Lasts until the page reloads. */
@@ -16,19 +18,44 @@ const sameAliases = (a: PathAlias[], b: PathAlias[]) =>
   a.every((x, i) => x.prefix === b[i]?.prefix && x.target === b[i]?.target);
 
 /**
+ * Asks the cache first. The cache is a shortcut: when it can't be read, or the browser can't
+ * make the key, the API is asked as usual.
+ */
+function withCache(
+  run: (input: AnalyzeInput) => Promise<AnalyzeResult>,
+  { analysisCache, release }: Pick<Persistence, 'analysisCache' | 'release'>,
+): (input: AnalyzeInput) => Promise<AnalyzeResult> {
+  return async (input) => {
+    let key: string;
+    try {
+      key = await analysisKey(release, input);
+    } catch {
+      return run(input);
+    }
+    const cached = await analysisCache.read(key);
+    if (cached) return { status: 'ok', response: cached };
+    const result = await run(input);
+    if (result.status === 'ok') void analysisCache.write(key, result.response);
+    return result;
+  };
+}
+
+/**
  * Sends the project's files and aliases to the API whenever either changes, one analysis at a
- * time, and stores the latest result in the editor store for the other panels.
+ * time, and stores the latest result in the editor store for the other panels. With
+ * `persistence`, an analysis saved for exactly these files is reused, and each new one is saved.
  */
 export function useAnalysis(
   store: EditorStore,
   run: (input: AnalyzeInput) => Promise<AnalyzeResult> = analyze,
+  persistence?: Persistence,
 ): AnalysisStatus {
   const [status, setStatus] = useState<AnalysisStatus>({ outdated: false, error: null });
 
   useEffect(() => {
     let live = true;
     const queue = createAnalysisQueue<AnalyzeInput, AnalyzeResult>({
-      run,
+      run: persistence ? withCache(run, persistence) : run,
       onResult(result) {
         if (!live) return;
         if (result.status === 'ok') {
@@ -69,7 +96,7 @@ export function useAnalysis(
       live = false;
       stop();
     };
-  }, [store, run]);
+  }, [store, run, persistence]);
 
   return status;
 }

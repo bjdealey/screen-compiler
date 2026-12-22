@@ -3,6 +3,7 @@ import {
   PROJECT_LOCK_NAME,
   READ_ONLY_REASON,
   holdEditingLock,
+  whenSettled,
   type LockManagerLike,
   type TabState,
 } from './tabLock.ts';
@@ -151,5 +152,24 @@ describe('holdEditingLock', () => {
     stop();
     await settle();
     expect(seen).toEqual([]);
+  });
+});
+
+describe('whenSettled', () => {
+  test('waits for the browser to say whether this tab may edit', async () => {
+    const { manager } = fakeLocks();
+    const lock = holdEditingLock(manager);
+    expect(lock.getState().mode).toBe('checking');
+    expect((await whenSettled(lock)).mode).toBe('editing');
+    expect((await whenSettled(lock)).mode).toBe('editing');
+  });
+
+  test('says read-only when another tab has the lock', async () => {
+    const { manager } = fakeLocks();
+    const first = holdEditingLock(manager);
+    await whenSettled(first);
+    const second = holdEditingLock(manager);
+    const state = await whenSettled(second);
+    expect(state).toEqual({ mode: 'read-only', reason: READ_ONLY_REASON });
   });
 });

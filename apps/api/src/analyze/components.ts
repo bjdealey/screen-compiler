@@ -1,0 +1,244 @@
+import type { AppPath, ComponentProblem, ComponentSpec, Diagnostic } from '@screen-compiler/shared';
+import ts from 'typescript';
+import {
+  createAnalysisProgram,
+  nodeFileSystem,
+  type AnalysisInput,
+  type RealFileSystem,
+} from './host.ts';
+
+export interface ComponentsResult {
+  /** Sorted by name, then by file. */
+  components: ComponentSpec[];
+  /** The syntax errors of the uploaded files. */
+  diagnostics: Diagnostic[];
+}
+
+const REACT_TYPES = /[\\/]@types[\\/]react[\\/]/;
+const ELEMENT_TYPES = new Set(['Element', 'ReactElement', 'ReactPortal']);
+
+/** "sign-in_card.tsx" gives "SignInCard". */
+function pascalCase(fileName: string): string {
+  const base = fileName.split('/').pop() ?? fileName;
+  const stem = base.replace(/\..*$/, '');
+  return stem
+    .split(/[^A-Za-z0-9]+/)
+    .filter((word) => word !== '')
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join('');
+}
+
+/** True for JSX.Element, ReactElement or ReactNode (which includes them), alone or in a union. */
+function isJsxLike(type: ts.Type): boolean {
+  const members = type.isUnion() ? type.types : [type];
+  return members.some((member) => {
+    const symbol = member.getSymbol();
+    return (
+      symbol !== undefined &&
+      ELEMENT_TYPES.has(symbol.name) &&
+      (symbol.declarations ?? []).some((declaration) =>
+        REACT_TYPES.test(declaration.getSourceFile().fileName),
+      )
+    );
+  });
+}
+
+function unwrap(expression: ts.Expression): ts.Expression {
+  let current = expression;
+  while (
+    ts.isParenthesizedExpression(current) ||
+    ts.isAsExpression(current) ||
+    ts.isNonNullExpression(current) ||
+    ts.isSatisfiesExpression(current)
+  ) {
+    current = current.expression;
+  }
+  return current;
+}
+
+function expressionHasJsx(expression: ts.Expression): boolean {
+  const node = unwrap(expression);
+  if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node)) {
+    return true;
+  }
+  if (ts.isConditionalExpression(node)) {
+    return expressionHasJsx(node.whenTrue) || expressionHasJsx(node.whenFalse);
+  }
+  if (ts.isBinaryExpression(node)) {
+    return expressionHasJsx(node.right) || expressionHasJsx(node.left);
+  }
+  return false;
+}
+
+/** True when a function returns JSX, read from the syntax (the fallback when types aren't there). */
+function returnsJsxSyntactically(fn: ts.SignatureDeclaration): boolean {
+  const body = (fn as { body?: ts.Node }).body;
+  if (body === undefined) return false;
+  if (!ts.isBlock(body)) return expressionHasJsx(body as ts.Expression);
+  let found = false;
+  const visit = (node: ts.Node): void => {
+    if (found || ts.isFunctionLike(node)) return;
+    if (ts.isReturnStatement(node) && node.expression !== undefined) {
+      found = expressionHasJsx(node.expression);
+      return;
+    }
+    ts.forEachChild(node, visit);
+  };
+  ts.forEachChild(body, visit);
+  return found;
+}
+
+function functionOf(declaration: ts.Declaration): ts.SignatureDeclaration | undefined {
+  if (ts.isFunctionDeclaration(declaration)) return declaration;
+  let initializer: ts.Expression | undefined;
+  if (ts.isVariableDeclaration(declaration)) initializer = declaration.initializer;
+  else if (ts.isExportAssignment(declaration)) initializer = declaration.expression;
+  if (initializer === undefined) return undefined;
+  const expression = unwrap(initializer);
+  return ts.isArrowFunction(expression) || ts.isFunctionExpression(expression)
+    ? expression
+    : undefined;
+}
+
+/** The name of a default export: the function's, or else the file's base name in PascalCase. */
+function defaultExportName(declaration: ts.Declaration, path: AppPath): string {
+  const fallback = pascalCase(path);
+  if (
+    (ts.isFunctionDeclaration(declaration) || ts.isVariableDeclaration(declaration)) &&
+    declaration.name !== undefined &&
+    ts.isIdentifier(declaration.name)
+  ) {
+    return declaration.name.text;
+  }
+  if (ts.isExportAssignment(declaration)) {
+    const expression = unwrap(declaration.expression);
+    if (ts.isFunctionExpression(expression) && expression.name !== undefined) {
+      return expression.name.text;
+    }
+    if (ts.isCallExpression(expression)) {
+      for (const argument of expression.arguments) {
+        const inner = unwrap(argument);
+        if (ts.isFunctionExpression(inner) && inner.name !== undefined) return inner.name.text;
+      }
+    }
+  }
+  return fallback;
+}
+
+function documentation(checker: ts.TypeChecker, ...symbols: ts.Symbol[]): string | undefined {
+  for (const symbol of symbols) {
+    const text = ts.displayPartsToString(symbol.getDocumentationComment(checker)).trim();
+    if (text !== '') return text;
+  }
+  return undefined;
+}
+
+function diagnosticOf(path: AppPath, sourceFile: ts.SourceFile, d: ts.Diagnostic): Diagnostic {
+  const { line, character } = sourceFile.getLineAndCharacterOfPosition(d.start ?? 0);
+  return {
+    path,
+    line: line + 1,
+    column: character + 1,
+    severity: 'error',
+    message: ts.flattenDiagnosticMessageText(d.messageText, '\n'),
+  };
+}
+
+/**
+ * Every exported component of the uploaded source files: a capitalised exported function or
+ * const that returns JSX or is typed as a React component, named or default. Props and children
+ * are read by a later step; here each component has its name, import kind, description, and the
+ * problems of its file (SOURCE_ERROR) and its props type (NO_PROPS_TYPE).
+ */
+export function findComponents(
+  input: AnalysisInput,
+  realFs: RealFileSystem = nodeFileSystem,
+): ComponentsResult {
+  const { program, toVirtual } = createAnalysisProgram(input, realFs);
+  const checker = program.getTypeChecker();
+  const components: ComponentSpec[] = [];
+  const diagnostics: Diagnostic[] = [];
+
+  for (const file of input.files) {
+    if (file.kind !== 'source') continue;
+    const sourceFile = program.getSourceFile(toVirtual(file.path));
+    if (sourceFile === undefined) continue;
+
+    const syntax = program
+      .getSyntacticDiagnostics(sourceFile)
+      .map((diagnostic) => diagnosticOf(file.path, sourceFile, diagnostic));
+    diagnostics.push(...syntax);
+
+    const moduleSymbol = checker.getSymbolAtLocation(sourceFile);
+    if (moduleSymbol === undefined || file.path.endsWith('.d.ts')) continue;
+
+    for (const exported of checker.getExportsOfModule(moduleSymbol)) {
+      const target =
+        exported.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(exported) : exported;
+      const declaration = target.valueDeclaration ?? target.declarations?.[0];
+      if (!(target.flags & ts.SymbolFlags.Value) || declaration === undefined) continue;
+      // A re-export belongs to the file that declares the component.
+      if (declaration.getSourceFile() !== sourceFile) continue;
+
+      const importKind = exported.name === 'default' ? 'default' : 'named';
+      const name =
+        importKind === 'default' ? defaultExportName(declaration, file.path) : exported.name;
+      if (!/^[A-Z]/.test(name)) continue;
+
+      const fn = functionOf(declaration);
+      const type = checker.getNonNullableType(
+        checker.getTypeOfSymbolAtLocation(target, declaration),
+      );
+      const signatures = type.getCallSignatures();
+      const signature =
+        signatures.find((candidate) => isJsxLike(checker.getReturnTypeOfSignature(candidate))) ??
+        (fn !== undefined && returnsJsxSyntactically(fn) ? signatures[0] : undefined);
+      if (signature === undefined) continue;
+
+      const problems: ComponentProblem[] = [];
+      if (syntax.length > 0) {
+        problems.push({
+          code: 'SOURCE_ERROR',
+          message: `${file.path} has a syntax error at line ${syntax[0]?.line ?? 1}: ${syntax[0]?.message ?? ''}`,
+        });
+      } else {
+        const parameter = signature.getParameters()[0];
+        const propsType =
+          parameter === undefined
+            ? undefined
+            : checker.getTypeOfSymbolAtLocation(
+                parameter,
+                parameter.valueDeclaration ?? declaration,
+              );
+        if (
+          propsType !== undefined &&
+          propsType.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)
+        ) {
+          problems.push({
+            code: 'NO_PROPS_TYPE',
+            message: `The props type of ${name} can't be read, so it is treated as taking no props.`,
+          });
+        }
+      }
+
+      const description = documentation(checker, exported, target);
+      components.push({
+        ref: { file: file.path, exportName: exported.name },
+        name,
+        importKind,
+        ...(description === undefined ? {} : { description }),
+        props: [],
+        children: 'none',
+        problems,
+        unresolvedImports: [],
+      });
+    }
+  }
+
+  components.sort(
+    (a, b) =>
+      (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) ||
+      (a.ref.file < b.ref.file ? -1 : a.ref.file > b.ref.file ? 1 : 0),
+  );
+  return { components, diagnostics };
+}

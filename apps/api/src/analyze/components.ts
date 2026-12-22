@@ -1,4 +1,10 @@
-import type { AppPath, ComponentProblem, ComponentSpec, Diagnostic } from '@screen-compiler/shared';
+import type {
+  AppPath,
+  CompiledModule,
+  ComponentProblem,
+  ComponentSpec,
+  Diagnostic,
+} from '@screen-compiler/shared';
 import ts from 'typescript';
 import {
   createAnalysisProgram,
@@ -6,6 +12,7 @@ import {
   type AnalysisInput,
   type RealFileSystem,
 } from './host.ts';
+import { compileModules, unresolvedImportProblems, unresolvedImportsOf } from './modules.ts';
 
 export interface ComponentsResult {
   /** Sorted by name, then by file. */
@@ -148,11 +155,13 @@ function diagnosticOf(path: AppPath, sourceFile: ts.SourceFile, d: ts.Diagnostic
  * Every exported component of the uploaded source files: a capitalised exported function or
  * const that returns JSX or is typed as a React component, named or default. Props and children
  * are read by a later step; here each component has its name, import kind, description, and the
- * problems of its file (SOURCE_ERROR) and its props type (NO_PROPS_TYPE).
+ * problems of its file (SOURCE_ERROR), its props type (NO_PROPS_TYPE) and its imports
+ * (UNRESOLVED_IMPORT, read from the compiled modules).
  */
 export function findComponents(
   input: AnalysisInput,
   realFs: RealFileSystem = nodeFileSystem,
+  modules: readonly CompiledModule[] = compileModules(input),
 ): ComponentsResult {
   const { program, toVirtual } = createAnalysisProgram(input, realFs);
   const checker = program.getTypeChecker();
@@ -221,6 +230,9 @@ export function findComponents(
         }
       }
 
+      const unresolvedImports = unresolvedImportsOf(file.path, modules);
+      problems.push(...unresolvedImportProblems(unresolvedImports));
+
       const description = documentation(checker, exported, target);
       components.push({
         ref: { file: file.path, exportName: exported.name },
@@ -230,7 +242,7 @@ export function findComponents(
         props: [],
         children: 'none',
         problems,
-        unresolvedImports: [],
+        unresolvedImports,
       });
     }
   }

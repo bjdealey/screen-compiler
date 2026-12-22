@@ -4,6 +4,7 @@ import type { EditorStore } from '../project/store.ts';
 import type { AnalyzeInput, AnalyzeResult } from '../api/client.ts';
 import { EditorStoreProvider } from './EditorContext.tsx';
 import { Inspector } from './Inspector.tsx';
+import { Screens } from './Screens.tsx';
 import { useAnalysis } from './useAnalysis.ts';
 import { useUndoShortcuts } from './useUndoShortcuts.ts';
 import './editor.css';
@@ -43,6 +44,7 @@ export function EditorShell({ store, analyze }: EditorShellProps) {
         ) : null}
         <div className="editor-body">
           <div className="editor-left">
+            <Screens />
             <aside aria-label="Library" className="editor-panel" data-region="library" />
             <aside aria-label="Layers" className="editor-panel" data-region="layers" />
           </div>

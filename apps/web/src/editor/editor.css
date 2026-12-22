@@ -34,7 +34,7 @@
 }
 .editor-left {
   display: grid;
-  grid-template-rows: 1fr 1fr;
+  grid-template-rows: auto 1fr 1fr;
   min-height: 0;
   border-right: 1px solid #d4d4d8;
 }
@@ -51,6 +51,47 @@
 .editor-canvas {
   overflow: auto;
   background: #f4f4f5;
+}
+.screens h2 {
+  margin: 0;
+  font-size: 0.875rem;
+}
+.screens-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.screens-list {
+  margin: 0.25rem 0 0;
+  padding: 0;
+  list-style: none;
+  max-height: 10rem;
+  overflow: auto;
+}
+.screens-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  align-items: center;
+  margin-bottom: 0.25rem;
+}
+.screens-name {
+  flex: 1;
+  text-align: left;
+}
+.screens-name[aria-current='true'] {
+  font-weight: 700;
+  background: #e4e4e7;
+}
+.screens-problem {
+  margin: 0.25rem 0;
+  color: #991b1b;
+  font-size: 0.8125rem;
+}
+.screens-note {
+  margin: 0;
+  color: #52525b;
+  font-size: 0.75rem;
 }
 
 .inspector h2 {

@@ -203,6 +203,33 @@ describe('props of the fixture components', () => {
       for (const p of byName.get(name)?.props ?? []) expect(p.description).toBeTruthy();
     }
   });
+
+  it('sets typeDefault on required props only', () => {
+    for (const component of components) {
+      for (const p of component.props) {
+        if (p.required) continue;
+        expect(p.typeDefault).toBeUndefined();
+      }
+    }
+    expect(byName.get('Card')?.props.find((p) => p.name === 'title')?.typeDefault).toEqual({
+      kind: 'string',
+      value: 'title',
+    });
+  });
+});
+
+describe('typeDefault on a read prop', () => {
+  it('is present for a required string prop and absent for an optional one', () => {
+    const [required, optional] = propsOf('{ label: string; hint?: string }');
+    expect(required?.typeDefault).toEqual({ kind: 'string', value: 'label' });
+    expect(optional?.typeDefault).toBeUndefined();
+  });
+
+  it('is absent for a required prop that cannot be built', () => {
+    const [unsupported] = propsOf('{ when: Date }');
+    expect(unsupported?.kind).toBe('unsupported');
+    expect(unsupported?.typeDefault).toBeUndefined();
+  });
 });
 
 describe('the ten rules', () => {

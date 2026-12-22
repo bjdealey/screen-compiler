@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { PathAlias, ProjectFile } from '@screen-compiler/shared';
 import { analyze, type AnalyzeInput, type AnalyzeResult } from '../api/client.ts';
 import { createAnalysisQueue } from '../api/analysisQueue.ts';
 import type { Persistence } from '../project/persistence.ts';
 import type { EditorStore } from '../project/store.ts';
+import type { DroppedProp } from '../project/reconcile.ts';
 import { analysisKey } from '../project/storage.ts';
 
 export interface AnalysisStatus {
@@ -11,6 +12,9 @@ export interface AnalysisStatus {
   outdated: boolean;
   /** Why the latest analysis failed, or null. Cleared by the next one that works. */
   error: string | null;
+  /** Props the latest analyses took off instances, until the owner dismisses the list. */
+  dropped: DroppedProp[];
+  dismissDropped: () => void;
 }
 
 const sameAliases = (a: PathAlias[], b: PathAlias[]) =>
@@ -50,17 +54,33 @@ export function useAnalysis(
   run: (input: AnalyzeInput) => Promise<AnalyzeResult> = analyze,
   persistence?: Persistence,
 ): AnalysisStatus {
-  const [status, setStatus] = useState<AnalysisStatus>({ outdated: false, error: null });
+  const [status, setStatus] = useState<Pick<AnalysisStatus, 'outdated' | 'error' | 'dropped'>>({
+    outdated: false,
+    error: null,
+    dropped: [],
+  });
+  const dismissDropped = useCallback(() => setStatus((s) => ({ ...s, dropped: [] })), []);
 
   useEffect(() => {
     let live = true;
     const queue = createAnalysisQueue<AnalyzeInput, AnalyzeResult>({
       run: persistence ? withCache(run, persistence) : run,
-      onResult(result) {
+      onResult(result, input) {
         if (!live) return;
         if (result.status === 'ok') {
-          store.setAnalysis(result.response);
-          setStatus((s) => (s.error === null ? s : { ...s, error: null }));
+          // Reconcile only against an analysis of the files that are there now.
+          if (input.files === store.getState().project.files) {
+            const applied = store.applyAnalysis(result.response);
+            const dropped = applied.ok ? applied.dropped : [];
+            setStatus((s) => ({
+              ...s,
+              error: null,
+              dropped: dropped.length > 0 ? [...s.dropped, ...dropped] : s.dropped,
+            }));
+          } else {
+            store.setAnalysis(result.response);
+            setStatus((s) => (s.error === null ? s : { ...s, error: null }));
+          }
         } else if (result.status === 'outdated') {
           setStatus((s) => ({ ...s, outdated: true }));
         } else {
@@ -98,5 +118,5 @@ export function useAnalysis(
     };
   }, [store, run, persistence]);
 
-  return status;
+  return { ...status, dismissDropped };
 }

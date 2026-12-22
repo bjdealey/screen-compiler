@@ -233,6 +233,9 @@ importers:
       lightningcss:
         specifier: ^1.33.0
         version: 1.33.0
+      prettier:
+        specifier: ^3.10.3
+        version: 3.10.3
 
   apps/web:
     dependencies:

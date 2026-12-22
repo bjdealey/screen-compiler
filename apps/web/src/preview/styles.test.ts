@@ -1,0 +1,298 @@
+// @vitest-environment jsdom
+import type { CompiledModule, CompiledStyle } from '@screen-compiler/shared';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createMessageHandler, type LoadMessage } from './loader.ts';
+import { createStyleStarter, resolveUrls } from './styles.ts';
+
+const style = (path: string, css: string, extra: Partial<CompiledStyle> = {}): CompiledStyle => ({
+  path,
+  css,
+  urls: [],
+  imports: [],
+  tailwind: false,
+  ...extra,
+});
+
+function loadMessage(overrides: Partial<LoadMessage> = {}): LoadMessage {
+  return {
+    type: 'load',
+    protocol: 1,
+    modules: [],
+    styles: [],
+    globalStyles: [],
+    assets: {},
+    components: [],
+    tailwind: false,
+    ...overrides,
+  };
+}
+
+/** The css the document holds, in order, and whether each went to Tailwind. */
+function applied(): { css: string; tailwind: boolean }[] {
+  return [...document.head.querySelectorAll('style')].map((el) => ({
+    css: el.textContent ?? '',
+    tailwind: el.getAttribute('type') === 'text/tailwindcss',
+  }));
+}
+
+beforeEach(() => {
+  document.head.replaceChildren();
+});
+afterEach(() => {
+  document.head.replaceChildren();
+});
+
+describe('global and component styles', () => {
+  it('applies the global stylesheets first, in their set order', () => {
+    const start = createStyleStarter(document);
+    start(
+      loadMessage({
+        styles: [style('a.css', 'a{}'), style('b.css', 'b{}'), style('c.css', 'c{}')],
+        globalStyles: ['c.css', 'a.css'],
+      }),
+    );
+    expect(applied().map((s) => s.css)).toEqual(['c{}', 'a{}']);
+  });
+
+  it('applies a component css file once, when first required', () => {
+    const start = createStyleStarter(document);
+    const require = start(
+      loadMessage({ styles: [style('a.css', 'a{}'), style('b.css', 'b{}')], globalStyles: [] }),
+    );
+    expect(applied()).toEqual([]);
+    require('b.css');
+    require('a.css');
+    require('b.css');
+    expect(applied().map((s) => s.css)).toEqual(['b{}', 'a{}']);
+  });
+
+  it('does not apply a global stylesheet again when a module requires it', () => {
+    const start = createStyleStarter(document);
+    const require = start(
+      loadMessage({ styles: [style('g.css', 'g{}')], globalStyles: ['g.css'] }),
+    );
+    require('g.css');
+    expect(applied().map((s) => s.css)).toEqual(['g{}']);
+  });
+
+  it('applies the files a style imports first, and each of them once', () => {
+    const start = createStyleStarter(document);
+    const require = start(
+      loadMessage({
+        styles: [
+          style('a.css', 'a{}', { imports: ['base.css', 'theme.css'] }),
+          style('b.css', 'b{}', { imports: ['base.css'] }),
+          style('base.css', 'base{}'),
+          style('theme.css', 'theme{}', { imports: ['base.css'] }),
+        ],
+      }),
+    );
+    require('a.css');
+    require('b.css');
+    expect(applied().map((s) => s.css)).toEqual(['base{}', 'theme{}', 'a{}', 'b{}']);
+  });
+
+  it('survives an @import cycle', () => {
+    const start = createStyleStarter(document);
+    const require = start(
+      loadMessage({
+        styles: [
+          style('a.css', 'a{}', { imports: ['b.css'] }),
+          style('b.css', 'b{}', { imports: ['a.css'] }),
+        ],
+      }),
+    );
+    require('a.css');
+    expect(applied().map((s) => s.css)).toEqual(['b{}', 'a{}']);
+  });
+
+  it('ignores a path that is not a style', () => {
+    const start = createStyleStarter(document);
+    const require = start(loadMessage({ globalStyles: ['gone.css'] }));
+    require('nope.css');
+    expect(applied()).toEqual([]);
+  });
+});
+
+describe('url() placeholders', () => {
+  const urls = [
+    { placeholder: '__SC_URL_0__', path: 'img/a.png' },
+    { placeholder: 'https://cdn.example/x.png', path: null },
+  ];
+
+  it('become the data URL of the asset', () => {
+    const css = resolveUrls(
+      style('a.css', '.a{background:url(__SC_URL_0__)} .b{background:url("__SC_URL_0__")}', {
+        urls,
+      }),
+      { 'img/a.png': 'data:image/png;base64,AAAA' },
+    );
+    expect(css).toBe(
+      '.a{background:url("data:image/png;base64,AAAA")} .b{background:url("data:image/png;base64,AAAA")}',
+    );
+  });
+
+  it('leave the original reference when the path is null', () => {
+    const css =
+      '.a{background:url(https://cdn.example/x.png)} .b{background:url("https://cdn.example/x.png")}';
+    expect(resolveUrls(style('a.css', css, { urls }), { 'img/a.png': 'data:x' })).toBe(css);
+  });
+
+  it('are left alone when the asset is missing, and a data URL cannot break out of its string', () => {
+    const css = '.a{background:url(__SC_URL_0__)}';
+    expect(resolveUrls(style('a.css', css, { urls }), {})).toBe(css);
+    const tricky = resolveUrls(style('a.css', css, { urls }), { 'img/a.png': 'data:a"b\\c\nd' });
+    expect(tricky).toBe('.a{background:url("data:a\\"b\\\\c\\a d")}');
+  });
+
+  it('are applied to the style that goes into the document', () => {
+    const start = createStyleStarter(document);
+    start(
+      loadMessage({
+        styles: [style('a.css', '.a{background:url(__SC_URL_0__)}', { urls })],
+        globalStyles: ['a.css'],
+        assets: { 'img/a.png': 'data:image/png;base64,AAAA' },
+      }),
+    );
+    expect(applied()[0]?.css).toBe('.a{background:url("data:image/png;base64,AAAA")}');
+  });
+});
+
+describe('Tailwind', () => {
+  const tw = style('app.css', '@import "tailwindcss"; @theme { --color-brand: red; }', {
+    tailwind: true,
+  });
+
+  it('gives the tailwind styles to the runtime with their @theme, not as plain css', async () => {
+    const loadTailwind = vi.fn(() => Promise.resolve());
+    const start = createStyleStarter(document, { loadTailwind });
+    const require = start(
+      loadMessage({
+        tailwind: true,
+        styles: [style('g.css', 'g{}'), tw, style('b.css', 'b{}')],
+        globalStyles: ['g.css', 'app.css'],
+      }),
+    );
+    require('b.css');
+    expect(applied()).toEqual([
+      { css: 'g{}', tailwind: false },
+      { css: tw.css, tailwind: true },
+      { css: 'b{}', tailwind: false },
+    ]);
+    expect(
+      applied()
+        .filter((s) => !s.tailwind)
+        .map((s) => s.css),
+    ).not.toContain(tw.css);
+    expect(loadTailwind).toHaveBeenCalledTimes(1);
+  });
+
+  it('loads the runtime once for any number of tailwind styles', () => {
+    const loadTailwind = vi.fn(() => Promise.resolve());
+    const start = createStyleStarter(document, { loadTailwind });
+    const require = start(
+      loadMessage({
+        tailwind: true,
+        styles: [tw, style('two.css', '@import "tailwindcss";', { tailwind: true })],
+        globalStyles: ['app.css'],
+      }),
+    );
+    require('two.css');
+    expect(loadTailwind).toHaveBeenCalledTimes(1);
+  });
+
+  it('never loads the runtime when tailwind is off', () => {
+    const loadTailwind = vi.fn(() => Promise.resolve());
+    const start = createStyleStarter(document, { loadTailwind });
+    start(loadMessage({ tailwind: false, styles: [tw], globalStyles: ['app.css'] }));
+    expect(loadTailwind).not.toHaveBeenCalled();
+    expect(applied().every((s) => !s.tailwind)).toBe(true);
+  });
+
+  it('never loads the runtime when no style uses it', () => {
+    const loadTailwind = vi.fn(() => Promise.resolve());
+    const start = createStyleStarter(document, { loadTailwind });
+    start(
+      loadMessage({ tailwind: true, styles: [style('a.css', 'a{}')], globalStyles: ['a.css'] }),
+    );
+    expect(loadTailwind).not.toHaveBeenCalled();
+  });
+
+  it('reports a runtime that fails to load', async () => {
+    const onTailwindError = vi.fn();
+    const start = createStyleStarter(document, {
+      loadTailwind: () => Promise.reject(new Error('chunk gone')),
+      onTailwindError,
+    });
+    start(loadMessage({ tailwind: true, styles: [tw], globalStyles: ['app.css'] }));
+    await vi.waitFor(() => expect(onTailwindError).toHaveBeenCalledWith('chunk gone'));
+  });
+
+  it('reports a runtime that fails with something that is not an Error', async () => {
+    const onTailwindError = vi.fn();
+    const start = createStyleStarter(document, {
+      loadTailwind: () => Promise.reject('nope'),
+      onTailwindError,
+    });
+    start(loadMessage({ tailwind: true, styles: [tw], globalStyles: ['app.css'] }));
+    await vi.waitFor(() => expect(onTailwindError).toHaveBeenCalledWith('nope'));
+  });
+});
+
+describe('with the loader', () => {
+  const mod = (path: string, code: string, imports: CompiledModule['imports']): CompiledModule => ({
+    path,
+    code,
+    imports,
+  });
+
+  it('applies the globals before a module runs, and a component css when it is required', () => {
+    const seen: string[] = [];
+    (globalThis as Record<string, unknown>).__seen = () =>
+      seen.push(
+        applied()
+          .map((s) => s.css)
+          .join('|'),
+      );
+    const handle = createMessageHandler({ post: vi.fn() }, () => {}, createStyleStarter(document));
+    handle(
+      loadMessage({
+        modules: [
+          mod('a.tsx', `__seen(); require('./a.css'); __seen(); exports.default = 1;`, {
+            './a.css': { kind: 'file', path: 'a.css' },
+          }),
+        ],
+        styles: [
+          style('g.css', 'g{}'),
+          style('a.css', 'a{}', { imports: ['base.css'] }),
+          style('base.css', 'base{}'),
+        ],
+        globalStyles: ['g.css'],
+        components: [
+          { ref: { file: 'a.tsx', exportName: 'default' }, name: 'A', unresolvedImports: [] },
+        ],
+      }),
+    );
+    delete (globalThis as Record<string, unknown>).__seen;
+    expect(seen).toEqual(['g{}', 'g{}|base{}|a{}']);
+  });
+
+  it('keeps the hook given to the handler when no style starter is', () => {
+    const onStyleRequired = vi.fn();
+    const handle = createMessageHandler({ post: vi.fn(), onStyleRequired });
+    handle(
+      loadMessage({
+        modules: [
+          mod('a.tsx', `require('./a.css'); exports.default = 1;`, {
+            './a.css': { kind: 'file', path: 'a.css' },
+          }),
+        ],
+        styles: [style('a.css', 'a{}')],
+        components: [
+          { ref: { file: 'a.tsx', exportName: 'default' }, name: 'A', unresolvedImports: [] },
+        ],
+      }),
+    );
+    expect(onStyleRequired).toHaveBeenCalledWith('a.css');
+  });
+});

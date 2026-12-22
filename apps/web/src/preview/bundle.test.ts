@@ -20,6 +20,12 @@ async function buildWeb(): Promise<Rolldown.OutputChunk[] & { assets: string[] }
   });
 }
 
+const TAILWIND_RUNTIME = /[\\/]@tailwindcss[\\/]browser[\\/]/;
+
+// Whether the chunk called `file` is the one that holds the Tailwind runtime.
+const isTailwind = (file: string, chunks: Rolldown.OutputChunk[]): boolean =>
+  chunks.some((c) => c.fileName === file && c.moduleIds.some((id) => TAILWIND_RUNTIME.test(id)));
+
 // The entry chunk and every chunk it reaches through static imports.
 function reachableFrom(entry: Rolldown.OutputChunk, chunks: Rolldown.OutputChunk[]) {
   const byFile = new Map(chunks.map((c) => [c.fileName, c]));
@@ -49,8 +55,29 @@ describe('the preview bundle', () => {
     expect(moduleIds.filter((id) => /[\\/]@sentry[\\/]|[\\/]src[\\/]sentry\.ts/.test(id))).toEqual(
       [],
     );
-    // Dynamic imports are not in `imports`: no chunk may be reached that way either.
-    expect(reached.flatMap((c) => c.dynamicImports)).toEqual([]);
+    // Dynamic imports are not in `imports`: the only one allowed is the Tailwind runtime.
+    expect(reached.flatMap((c) => c.dynamicImports).filter((f) => !isTailwind(f, chunks))).toEqual(
+      [],
+    );
+  }, 30_000);
+
+  it('keeps the Tailwind runtime in a chunk of its own, loaded only on demand', async () => {
+    const chunks = await buildWeb();
+    const entry = chunks.find((c) => c.isEntry && c.name === 'preview');
+    expect(entry).toBeDefined();
+    const runtime = chunks.filter((c) => c.moduleIds.some((id) => TAILWIND_RUNTIME.test(id)));
+    expect(runtime.length).toBeGreaterThan(0);
+    // Not reachable by static imports, so it doesn't count against the 150 kB budget...
+    const reached = reachableFrom(entry!, chunks);
+    for (const chunk of runtime) expect(reached).not.toContain(chunk);
+    // ...and it is reached by a dynamic import, from the preview entry.
+    expect(reached.flatMap((c) => c.dynamicImports)).toEqual(
+      expect.arrayContaining(runtime.map((c) => c.fileName)),
+    );
+    // The editor never loads it.
+    const editor = chunks.find((c) => c.isEntry && c.name === 'main');
+    const editorIds = reachableFrom(editor!, chunks).flatMap((c) => c.moduleIds);
+    expect(editorIds.filter((id) => TAILWIND_RUNTIME.test(id))).toEqual([]);
   }, 30_000);
 
   it('the check can see Sentry: the editor bundle contains it', async () => {

@@ -1,5 +1,3 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { startPreview, type PreviewWindow } from './main.ts';
 
@@ -78,19 +76,5 @@ describe('startPreview', () => {
     expect(listeners.size).toBe(0);
     send(scrollBy);
     expect(onMessage).not.toHaveBeenCalled();
-  });
-});
-
-describe('the preview bundle', () => {
-  it('does not import Sentry', () => {
-    const dir = import.meta.dirname;
-    const sources = readdirSync(dir).filter((f) => /\.(ts|tsx)$/.test(f) && !f.includes('.test.'));
-    expect(sources).toContain('main.ts');
-    for (const file of sources) {
-      const imports =
-        readFileSync(join(dir, file), 'utf8').match(/^\s*(?:import|export)\b.*from\s+['"].*$/gm) ??
-        [];
-      expect(imports.join('\n'), file).not.toMatch(/sentry/i);
-    }
   });
 });

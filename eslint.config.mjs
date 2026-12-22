@@ -28,4 +28,13 @@ export default tseslint.config(
     },
   },
   { files: ['apps/web/**'], languageOptions: { globals: { ...globals.browser } } },
+  {
+    // The preview frame runs the owner's components, so errors from them must not reach Sentry.
+    // The bundle test checks the built output; this catches it earlier, in the editor.
+    files: ['apps/web/src/preview/**'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: ['@sentry/*', '**/sentry', '**/sentry.ts'] }],
+    },
+  },
 );

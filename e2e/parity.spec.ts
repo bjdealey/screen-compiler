@@ -11,18 +11,9 @@ import {
   type Page,
   type TestInfo,
 } from '@playwright/test';
-import {
-  defaultSettings,
-  PROJECT_FORMAT,
-  PROJECT_VERSION,
-  screenComponentName,
-  screenSchema,
-  serializeProject,
-  type Project,
-  type ProjectFile,
-  type Screen,
-} from '../packages/shared/src/index.ts';
+import { serializeProject, type Screen } from '../packages/shared/src/index.ts';
 import { answerAnalysis } from './support/analyzeRoute.ts';
+import { fixtureProject, fixtureScreens } from './support/fixtures.ts';
 import { comparePngs, MAX_DIFFERING_RATIO, type PixelComparison } from './support/pixels.ts';
 
 // Visual parity (spec: Testing Strategy). Each fixture screen is shown in the editor's clean
@@ -44,63 +35,6 @@ const SETTLE_MS = 20_000;
  * parity test covers it with a stand-in for the package. Here the placeholder is what's checked.
  */
 const OUTSIDE_PACKAGE_SCREENS = new Set(['outside-package.json']);
-
-const MIME: Record<string, string> = {
-  '.svg': 'image/svg+xml',
-  '.woff2': 'font/woff2',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-};
-
-interface FixtureScreen {
-  file: string;
-  screen: Screen;
-  /** The name of the export's component, which the fixture app is asked for. */
-  exportName: string;
-}
-
-function fixtureScreens(): FixtureScreen[] {
-  const dir = path.join(fixtures, 'screens');
-  return fs
-    .readdirSync(dir)
-    .filter((name) => name.endsWith('.json'))
-    .sort()
-    .map((file) => {
-      const screen = screenSchema.parse(JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')));
-      return { file, screen, exportName: screenComponentName(screen.name) };
-    });
-}
-
-/** The project the owner would have after uploading fixtures/components and building the screens. */
-function fixtureProject(screens: Screen[]): Project {
-  const files: ProjectFile[] = [];
-  const walk = (dir: string, prefix: string): void => {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const appPath = `${prefix}/${entry.name}`;
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        walk(full, appPath);
-      } else if (/\.tsx?$/.test(entry.name)) {
-        files.push({ kind: 'source', path: appPath, content: fs.readFileSync(full, 'utf8') });
-      } else if (entry.name.endsWith('.css')) {
-        files.push({ kind: 'css', path: appPath, content: fs.readFileSync(full, 'utf8') });
-      } else {
-        const mime = MIME[path.extname(entry.name)] ?? 'application/octet-stream';
-        const data = fs.readFileSync(full).toString('base64');
-        files.push({ kind: 'asset', path: appPath, dataUrl: `data:${mime};base64,${data}` });
-      }
-    }
-  };
-  walk(path.join(fixtures, 'components'), 'src/components');
-  return {
-    format: PROJECT_FORMAT,
-    version: PROJECT_VERSION,
-    name: 'Fixtures',
-    settings: defaultSettings(),
-    files,
-    screens,
-  };
-}
 
 /** Serves the built fixture app, as any static host would. */
 function serveDirectory(dir: string): Promise<http.Server> {

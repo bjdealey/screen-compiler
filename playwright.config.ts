@@ -9,6 +9,9 @@ export default defineConfig({
   testDir: './e2e',
   // Not *.test.ts: e2e/support has Vitest unit tests.
   testMatch: '**/*.spec.ts',
+  // One at a time: the API takes one job at a time per client, and every test here is the same
+  // client, so tests run side by side get 429s and slow each other's timings.
+  workers: 1,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? 'github' : 'list',
   use: {

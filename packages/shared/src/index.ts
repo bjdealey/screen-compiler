@@ -16,5 +16,6 @@ export * from './props';
 export * from './api';
 export * from './project';
 export * from './projectFile';
+export * from './messages';
 export * from './paths';
 export * from './layout';

@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { release } from '../../scripts/release.ts';
@@ -9,7 +10,16 @@ const current = release();
 
 export default defineConfig({
   plugins: [react()],
-  build: { sourcemap: 'hidden' },
+  build: {
+    sourcemap: 'hidden',
+    // Two entries: the editor, and the sandboxed frame that runs the owner's components.
+    rollupOptions: {
+      input: {
+        main: resolve(import.meta.dirname, 'index.html'),
+        preview: resolve(import.meta.dirname, 'preview.html'),
+      },
+    },
+  },
   define: {
     __RELEASE__: JSON.stringify(current.sha),
     __ENVIRONMENT__: JSON.stringify(current.environment),

@@ -158,6 +158,26 @@ describe('url() placeholders', () => {
   });
 });
 
+/**
+ * A fake runtime that, like the real one, writes its sheet to the end of the head only when it
+ * has loaded: `finish()` appends the sheet and resolves, so it comes after whatever the project
+ * put in the head before then.
+ */
+function slowRuntime() {
+  const sheet = document.createElement('style');
+  let finish: () => void = () => {};
+  const loadTailwind = vi.fn(
+    () =>
+      new Promise<Element | null>((resolve) => {
+        finish = () => {
+          document.head.append(sheet);
+          resolve(sheet);
+        };
+      }),
+  );
+  return { sheet, loadTailwind, finish: () => finish() };
+}
+
 describe('Tailwind', () => {
   const tw = style('app.css', '@import "tailwindcss"; @theme { --color-brand: red; }', {
     tailwind: true,
@@ -297,11 +317,7 @@ describe('Tailwind', () => {
   });
 
   it('holds the place of the runtime sheet right after the entry, then fills it', async () => {
-    const sheet = document.createElement('style');
-    const loadTailwind = vi.fn(() => {
-      document.head.append(sheet);
-      return Promise.resolve(sheet);
-    });
+    const { sheet, loadTailwind, finish } = slowRuntime();
     const start = createStyleStarter(document, { loadTailwind });
     const require = start(
       loadMessage({
@@ -311,6 +327,7 @@ describe('Tailwind', () => {
       }),
     );
     require('b.css');
+    finish();
     await vi.waitFor(() => expect(sheet.parentElement).toBe(document.head));
     expect([...document.head.children].map((el) => el.getAttribute('data-path') ?? el)).toEqual([
       'g.css',
@@ -322,11 +339,7 @@ describe('Tailwind', () => {
   });
 
   it('puts the anchor after the globals when no style is marked tailwind', async () => {
-    const sheet = document.createElement('style');
-    const loadTailwind = vi.fn(() => {
-      document.head.append(sheet);
-      return Promise.resolve(sheet);
-    });
+    const { sheet, loadTailwind, finish } = slowRuntime();
     const start = createStyleStarter(document, { loadTailwind });
     const require = start(
       loadMessage({
@@ -336,6 +349,7 @@ describe('Tailwind', () => {
       }),
     );
     require('b.css');
+    finish();
     await vi.waitFor(() => expect(sheet.parentElement).toBe(document.head));
     expect([...document.head.children].map((el) => el.getAttribute('data-path') ?? el)).toEqual([
       'g.css',
@@ -345,13 +359,8 @@ describe('Tailwind', () => {
   });
 
   it('puts the sheet right after the entry when another global follows it', async () => {
-    const sheet = document.createElement('style');
-    const start = createStyleStarter(document, {
-      loadTailwind: () => {
-        document.head.append(sheet);
-        return Promise.resolve(sheet);
-      },
-    });
+    const { sheet, loadTailwind, finish } = slowRuntime();
+    const start = createStyleStarter(document, { loadTailwind });
     start(
       loadMessage({
         tailwind: true,
@@ -359,6 +368,7 @@ describe('Tailwind', () => {
         globalStyles: ['app.css', 'reset.css'],
       }),
     );
+    finish();
     await vi.waitFor(() => expect(sheet.parentElement).toBe(document.head));
     expect([...document.head.children].map((el) => el.getAttribute('data-path') ?? el)).toEqual([
       'app.css',
@@ -368,13 +378,8 @@ describe('Tailwind', () => {
   });
 
   it('puts the sheet right after an entry that a module requires after other css', async () => {
-    const sheet = document.createElement('style');
-    const start = createStyleStarter(document, {
-      loadTailwind: () => {
-        document.head.append(sheet);
-        return Promise.resolve(sheet);
-      },
-    });
+    const { sheet, loadTailwind, finish } = slowRuntime();
+    const start = createStyleStarter(document, { loadTailwind });
     const require = start(
       loadMessage({
         tailwind: true,
@@ -385,6 +390,7 @@ describe('Tailwind', () => {
     require('card.css');
     require('app.css');
     require('later.css');
+    finish();
     await vi.waitFor(() => expect(sheet.parentElement).toBe(document.head));
     expect([...document.head.children].map((el) => el.getAttribute('data-path') ?? el)).toEqual([
       'g.css',
@@ -440,43 +446,9 @@ describe('Tailwind', () => {
     expect(document.head.querySelectorAll('[data-tailwind-output]')).toHaveLength(1);
   });
 
-  it('writes the css the real runtime generates before a component css file', async () => {
-    const entry = style('app.css', '@import "tailwindcss"; .card{color:red}', { tailwind: true });
-    const handle = createMessageHandler({ post: vi.fn() }, () => {}, createStyleStarter(document));
-    handle(
-      loadMessage({
-        tailwind: true,
-        modules: [
-          {
-            path: 'card.tsx',
-            code: `require('./card.css'); exports.default = 1;`,
-            imports: { './card.css': { kind: 'file', path: 'card.css' } },
-          },
-        ],
-        styles: [entry, style('card.css', '.card{color:blue}')],
-        globalStyles: ['app.css'],
-        components: [
-          { ref: { file: 'card.tsx', exportName: 'default' }, name: 'Card', unresolvedImports: [] },
-        ],
-      }),
-    );
-    // The runtime's own sheet is the one style that isn't a file of the project.
-    await vi.waitFor(() => {
-      const own = [...document.head.children].filter((el) => !el.hasAttribute('data-path'));
-      expect(own).toHaveLength(1);
-      expect(own[0]?.hasAttribute('data-tailwind-output')).toBe(false);
-    });
-    const order = [...document.head.children].map(
-      (el) => el.getAttribute('data-path') ?? 'runtime',
-    );
-    expect(order).toEqual(['app.css', 'runtime', 'card.css']);
-    await vi.waitFor(() => {
-      const css = document.head.children[1]?.textContent ?? '';
-      expect(css).toContain('color: red');
-    });
-  });
-
-  it('keeps a style a module injects while the real runtime loads where it is', async () => {
+  // The real runtime starts when it is first imported and the module is cached after that, so
+  // this is the one test that loads it: a second load would write no sheet.
+  it('writes the css the real runtime generates between the entry and a component css file', async () => {
     const entry = style('app.css', '@import "tailwindcss"; .card{color:red}', { tailwind: true });
     const handle = createMessageHandler({ post: vi.fn() }, () => {}, createStyleStarter(document));
     handle(
@@ -500,11 +472,58 @@ describe('Tailwind', () => {
         ],
       }),
     );
-    await vi.waitFor(() => expect(document.head.children).toHaveLength(4));
+    // A React 19 hoisted style goes first in the head, while the runtime is still loading.
+    const hoisted = document.createElement('style');
+    hoisted.setAttribute('data-hoisted', '');
+    document.head.prepend(hoisted);
+    // The runtime's own sheet is the one style that isn't a file of the project, nor either of the
+    // two above, nor the anchor that held its place.
+    const isRuntime = (el: Element) =>
+      !el.hasAttribute('data-path') &&
+      !el.hasAttribute('data-own') &&
+      !el.hasAttribute('data-hoisted');
+    await vi.waitFor(() => {
+      const runtime = [...document.head.children].filter(isRuntime);
+      expect(runtime).toHaveLength(1);
+      expect(runtime[0]?.hasAttribute('data-tailwind-output')).toBe(false);
+      expect(runtime[0]?.textContent).toContain('color: red');
+    });
     const order = [...document.head.children].map(
-      (el) => el.getAttribute('data-path') ?? (el.hasAttribute('data-own') ? 'own' : 'runtime'),
+      (el) =>
+        el.getAttribute('data-path') ??
+        (el.hasAttribute('data-hoisted')
+          ? 'hoisted'
+          : el.hasAttribute('data-own')
+            ? 'own'
+            : 'runtime'),
     );
-    expect(order).toEqual(['app.css', 'runtime', 'card.css', 'own']);
+    expect(order).toEqual(['hoisted', 'app.css', 'runtime', 'card.css', 'own']);
+  });
+
+  it('moves nothing when the runtime adds no sheet of its own', async () => {
+    // Already loaded, so importing it again runs nothing and writes no sheet.
+    await import('@tailwindcss/browser');
+    document.head.replaceChildren();
+    const start = createStyleStarter(document);
+    const require = start(
+      loadMessage({
+        tailwind: true,
+        styles: [
+          style('app.css', '@import "tailwindcss";', { tailwind: true }),
+          style('c.css', 'c{}'),
+        ],
+        globalStyles: ['app.css'],
+      }),
+    );
+    const link = document.createElement('link');
+    link.setAttribute('rel', 'stylesheet');
+    document.head.append(link);
+    require('c.css');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const order = [...document.head.children].map(
+      (el) => el.getAttribute('data-path') ?? (el === link ? 'link' : 'anchor'),
+    );
+    expect(order).toEqual(['app.css', 'anchor', 'link', 'c.css']);
   });
 
   it('reports a runtime that fails to load', async () => {

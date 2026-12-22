@@ -40,8 +40,40 @@ const UNSUPPORTED_RULE = new RegExp(
 const FIRST_STRING = /^\s*(?:"([^"]*)"|'([^']*)')/;
 const BROWSER_IMPORT = /^tailwindcss(?:\/(?:preflight|theme|utilities)(?:\.css)?)?$/;
 
-const defaultLoadTailwind = (): Promise<Element | null> =>
-  import('./tailwind.ts').then((runtime) => runtime.sheet);
+/**
+ * Loads the Tailwind runtime, which starts when it is imported, and resolves to the `<style>` it
+ * wrote to the head, or null if it wrote none. The import names `@tailwindcss/browser` itself, so
+ * that the build's manifest can tell the runtime's chunk from the preview's own (the bundle budget
+ * leaves it out). The package can't be wrapped to report its sheet, so a MutationObserver, started
+ * before the import, sees what reaches the head meanwhile. The runtime ends with
+ * `document.head.append(sheet)`, so its sheet is the last `<style>` added that is neither
+ * `ignore`d (the anchor and the project's files) nor one that a module or React added earlier.
+ */
+function importTailwindRuntime(
+  doc: Document,
+  ignore: (element: Element) => boolean,
+): Promise<Element | null> {
+  const records: MutationRecord[] = [];
+  const observer = new MutationObserver((batch) => records.push(...batch));
+  observer.observe(doc.head, { childList: true });
+  return import('@tailwindcss/browser').then(
+    () => {
+      records.push(...observer.takeRecords());
+      observer.disconnect();
+      const added = records
+        .flatMap((record) => [...record.addedNodes])
+        .filter(
+          (node): node is HTMLStyleElement =>
+            node instanceof Element && node.tagName === 'STYLE' && !ignore(node),
+        );
+      return added.findLast((element) => element.isConnected) ?? null;
+    },
+    (error: unknown) => {
+      observer.disconnect();
+      throw error;
+    },
+  );
+}
 
 /** A CSS string literal, so that any data URL is a safe `url()` argument. */
 function cssString(value: string): string {
@@ -92,7 +124,6 @@ export function stripUnsupportedTailwind(css: string): { css: string; removed: s
 
 /** The styles of the frame, in `doc`. */
 export function createStyleStarter(doc: Document, options: StyleOptions = {}): StyleStarter {
-  const loadTailwind = options.loadTailwind ?? defaultLoadTailwind;
   let tailwindRequested = false;
 
   // The runtime appends the sheet it writes to the end of the head, after every component css
@@ -101,6 +132,13 @@ export function createStyleStarter(doc: Document, options: StyleOptions = {}): S
   const anchor = doc.createElement('style');
   anchor.setAttribute(OUTPUT_ANCHOR, '');
   let anchoredToEntry = false;
+  const loadTailwind =
+    options.loadTailwind ??
+    (() =>
+      importTailwindRuntime(
+        doc,
+        (element) => element === anchor || element.hasAttribute('data-path'),
+      ));
 
   const requestTailwind = (): void => {
     if (tailwindRequested) return;
@@ -109,7 +147,7 @@ export function createStyleStarter(doc: Document, options: StyleOptions = {}): S
       (sheet) => {
         // Only the sheet the runtime itself reports moves: any other style that reached the head
         // meanwhile (a hoisted `<style precedence>`, a module's own) stays where it is.
-        if (sheet !== null && sheet !== anchor && anchor.isConnected) anchor.replaceWith(sheet);
+        if (sheet !== null) anchor.replaceWith(sheet);
       },
       (error: unknown) => {
         options.onTailwindError?.(error instanceof Error ? error.message : String(error));

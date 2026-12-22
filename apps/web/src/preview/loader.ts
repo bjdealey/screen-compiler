@@ -25,6 +25,8 @@ export type LoadedComponent =
 export interface Loader {
   /** The component a render should use for `ref`. */
   component(ref: ComponentRef): LoadedComponent;
+  /** Whether the analysis the loader was given has this component. */
+  has(ref: ComponentRef): boolean;
 }
 
 export interface LoaderHooks {
@@ -46,7 +48,7 @@ class ModuleLoadError extends Error {
 const UNSHOWABLE = "A module threw a value that can't be shown";
 
 /** The text of whatever a module threw. Total: untrusted code picks the thrown value. */
-function messageOf(error: unknown): string {
+export function messageOf(error: unknown): string {
   try {
     if (error instanceof Error && typeof error.message === 'string') return error.message;
     return String(error);
@@ -224,6 +226,7 @@ export function createLoader(message: LoadMessage, hooks: LoaderHooks): Loader {
   }
 
   return {
+    has: (ref) => components.has(refKey(ref)),
     component(ref) {
       return (
         components.get(refKey(ref)) ?? {

@@ -1,0 +1,54 @@
+import { useEffect } from 'react';
+import { productName } from '@screen-compiler/shared';
+import type { EditorStore } from '../project/store.ts';
+import type { AnalyzeInput, AnalyzeResult } from '../api/client.ts';
+import { EditorStoreProvider } from './EditorContext.tsx';
+import { useAnalysis } from './useAnalysis.ts';
+import { useUndoShortcuts } from './useUndoShortcuts.ts';
+import './editor.css';
+
+export interface EditorShellProps {
+  store: EditorStore;
+  /** Sends the files to the API. Tests inject one; the editor uses the real client. */
+  analyze?: (input: AnalyzeInput) => Promise<AnalyzeResult>;
+}
+
+/** The editor page: library and layers on the left, canvas in the centre, inspector on the right. */
+export function EditorShell({ store, analyze }: EditorShellProps) {
+  const { outdated, error } = useAnalysis(store, analyze);
+  useUndoShortcuts(store);
+  useEffect(() => {
+    document.title = productName;
+  }, []);
+
+  return (
+    <EditorStoreProvider store={store}>
+      <div className="editor">
+        <header className="editor-header">
+          <h1>{productName}</h1>
+        </header>
+        {outdated ? (
+          <div role="alert" className="editor-banner">
+            This editor is out of date. Reload the page to keep working.
+            <button type="button" onClick={() => window.location.reload()}>
+              Reload
+            </button>
+          </div>
+        ) : null}
+        {error ? (
+          <div role="status" className="editor-banner editor-banner-warning">
+            {error}
+          </div>
+        ) : null}
+        <div className="editor-body">
+          <div className="editor-left">
+            <aside aria-label="Library" className="editor-panel" data-region="library" />
+            <aside aria-label="Layers" className="editor-panel" data-region="layers" />
+          </div>
+          <main aria-label="Canvas" className="editor-canvas" data-region="canvas" />
+          <aside aria-label="Inspector" className="editor-panel" data-region="inspector" />
+        </div>
+      </div>
+    </EditorStoreProvider>
+  );
+}

@@ -72,10 +72,12 @@ describe('findComponents on fixtures/components', () => {
     expect(names).not.toContain('greet');
   });
 
-  it('gives only Broken a SOURCE_ERROR, and no other component a problem', () => {
+  it('gives Broken a SOURCE_ERROR, Chart an UNRESOLVED_IMPORT, and no other component a problem', () => {
     for (const component of result.components) {
       if (component.name === 'Broken') {
         expect(component.problems.map((problem) => problem.code)).toEqual(['SOURCE_ERROR']);
+      } else if (component.name === 'Chart') {
+        expect(component.problems.map((problem) => problem.code)).toEqual(['UNRESOLVED_IMPORT']);
       } else {
         expect(component.problems).toEqual([]);
       }

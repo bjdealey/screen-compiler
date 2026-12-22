@@ -1,4 +1,10 @@
-import type { AppPath, ComponentProblem, ComponentSpec, Diagnostic } from '@screen-compiler/shared';
+import type {
+  AppPath,
+  CompiledModule,
+  ComponentProblem,
+  ComponentSpec,
+  Diagnostic,
+} from '@screen-compiler/shared';
 import ts from 'typescript';
 import {
   createAnalysisProgram,
@@ -6,6 +12,7 @@ import {
   type AnalysisInput,
   type RealFileSystem,
 } from './host.ts';
+import { compileModules, unresolvedImportProblems, unresolvedImportsOf } from './modules.ts';
 import { findFunctionNode, isJsxLike, readProps, unwrap, type ReadProps } from './props.ts';
 
 export interface ComponentsResult {
@@ -116,13 +123,15 @@ function diagnosticOf(path: AppPath, sourceFile: ts.SourceFile, d: ts.Diagnostic
 
 /**
  * Every exported component of the uploaded source files: a capitalised exported function or
- * const that returns JSX or is typed as a React component, named or default. Each has its name, import kind,
- * description, props and children setting, and the problems of its file (SOURCE_ERROR) and its
- * props type (NO_PROPS_TYPE). Built defaults come from a later step.
+ * const that returns JSX or is typed as a React component, named or default. Each has its name,
+ * import kind, description, props and children setting, and the problems of its file
+ * (SOURCE_ERROR), its props type (NO_PROPS_TYPE) and its imports (UNRESOLVED_IMPORT, read from the
+ * compiled modules). Built defaults come from a later step.
  */
 export function findComponents(
   input: AnalysisInput,
   realFs: RealFileSystem = nodeFileSystem,
+  modules: readonly CompiledModule[] = compileModules(input),
 ): ComponentsResult {
   const { program, toVirtual } = createAnalysisProgram(input, realFs);
   const checker = program.getTypeChecker();
@@ -194,6 +203,9 @@ export function findComponents(
         }
       }
 
+      const unresolvedImports = unresolvedImportsOf(file.path, modules);
+      problems.push(...unresolvedImportProblems(unresolvedImports));
+
       const description = documentation(checker, exported, target);
       components.push({
         ref: { file: file.path, exportName: exported.name },
@@ -203,7 +215,7 @@ export function findComponents(
         props: read.props,
         children: read.children,
         problems,
-        unresolvedImports: [],
+        unresolvedImports,
       });
     }
   }

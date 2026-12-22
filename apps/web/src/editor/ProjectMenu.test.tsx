@@ -33,11 +33,12 @@ function setup(
   options: {
     project?: Project;
     readOnly?: boolean;
+    mode?: 'editing' | 'read-only';
     initial?: Record<string, unknown>;
   } = {},
 ) {
   const store = createEditorStore(options.project ?? project());
-  const fake = fakePersistence({ initial: options.initial });
+  const fake = fakePersistence({ initial: options.initial, mode: options.mode });
   const saveFile = vi.fn();
   const now = () => new Date('2026-03-04T05:06:07.000Z');
   const ui = (readOnly: boolean) => (
@@ -176,6 +177,84 @@ describe('open', () => {
     expect(alert).toContain('other.screens.json');
     expect(alert).toContain('src/A.tsx');
     expect(store.getState().project).toBe(before);
+  });
+});
+
+describe('a tab that takes over editing', () => {
+  const T0 = { lastDownloadedAt: '2026-01-02T03:04:05.000Z' };
+
+  test('shows what the other tab recorded, not what it read when it opened', async () => {
+    const { fake, rerender } = setup({
+      readOnly: true,
+      mode: 'read-only',
+      initial: { [META_KEY]: T0 },
+    });
+    expect(await screen.findByText(new Date(T0.lastDownloadedAt).toLocaleString())).toBeTruthy();
+    // The other tab starts a new project, which forgets the download, and lets go of the lock.
+    fake.data.set(META_KEY, { lastDownloadedAt: null });
+    act(() => fake.tab.set('editing'));
+    act(() => rerender(false));
+    expect(await screen.findByText(/Not downloaded yet/)).toBeTruthy();
+    expect(screen.queryByText(/Last downloaded/)).toBeNull();
+  });
+
+  test('shows a download made in the other tab', async () => {
+    const { fake, rerender } = setup({ readOnly: true, mode: 'read-only' });
+    expect(await screen.findByText(/Not downloaded yet/)).toBeTruthy();
+    fake.data.set(META_KEY, T0);
+    act(() => fake.tab.set('editing'));
+    act(() => rerender(false));
+    expect(await screen.findByText(new Date(T0.lastDownloadedAt).toLocaleString())).toBeTruthy();
+  });
+
+  test('shows the new state when the lock changes alone', async () => {
+    const { fake } = setup({ mode: 'read-only', initial: { [META_KEY]: T0 } });
+    await screen.findByText(new Date(T0.lastDownloadedAt).toLocaleString());
+    fake.data.set(META_KEY, { lastDownloadedAt: null });
+    act(() => fake.tab.set('editing'));
+    expect(await screen.findByText(/Not downloaded yet/)).toBeTruthy();
+  });
+
+  test('does not carry a notice from before over to the project it takes up', async () => {
+    const { rerender, saveFile } = setup();
+    openMenu();
+    fireEvent.click(screen.getByRole('button', { name: 'Download project' }));
+    expect(await screen.findByText('Downloaded my-app.screens.json.')).toBeTruthy();
+    act(() => rerender(true));
+    act(() => rerender(false));
+    expect(screen.queryByText(/^Downloaded /)).toBeNull();
+    expect(saveFile).toHaveBeenCalledTimes(1);
+  });
+
+  test('downloads the project it took up, under that project’s name', async () => {
+    const { store, rerender, saveFile } = setup({ readOnly: true, mode: 'read-only' });
+    act(() => {
+      store.replaceProject(project('Taken Over'));
+      rerender(false);
+    });
+    openMenu();
+    fireEvent.click(screen.getByRole('button', { name: 'Download project' }));
+    expect(saveFile).toHaveBeenCalledWith(
+      'taken-over.screens.json',
+      serializeProject(store.getState().project),
+    );
+  });
+
+  test('a download made here is not undone by a read that began earlier', async () => {
+    const { fake, saveFile } = setup({ initial: { [META_KEY]: T0 } });
+    await screen.findByText(new Date(T0.lastDownloadedAt).toLocaleString());
+    openMenu();
+    fireEvent.click(screen.getByRole('button', { name: 'Download project' }));
+    // A lock change right after the click reads the record while the new time is being written.
+    act(() => fake.tab.set('editing'));
+    await waitFor(() =>
+      expect(fake.data.get(META_KEY)).toEqual({ lastDownloadedAt: '2026-03-04T05:06:07.000Z' }),
+    );
+    await act(async () => {});
+    expect(saveFile).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/Last downloaded/).textContent).toContain(
+      new Date('2026-03-04T05:06:07.000Z').toLocaleString(),
+    );
   });
 });
 
@@ -376,6 +455,31 @@ describe('through the editor', () => {
       } finally {
         vi.unstubAllGlobals();
       }
+    });
+
+    test('a tab that takes over shows the other tab’s new project and no download time', async () => {
+      const t = fakePersistence({
+        initial: {
+          [PROJECT_KEY]: serializeProject(project('Old')),
+          [META_KEY]: { lastDownloadedAt: '2026-01-02T03:04:05.000Z' },
+        },
+        mode: 'read-only',
+      });
+      render(<App persistence={t.persistence} />);
+      expect(
+        await screen.findByText(new Date('2026-01-02T03:04:05.000Z').toLocaleString()),
+      ).toBeTruthy();
+      // The other tab starts a new project, then lets go of the lock.
+      t.data.set(PROJECT_KEY, serializeProject({ ...project('Untitled'), files: [] }));
+      t.data.set(META_KEY, { lastDownloadedAt: null });
+      act(() => t.tab.set('editing'));
+      expect(await screen.findByText(/Not downloaded yet/)).toBeTruthy();
+      await waitFor(() =>
+        expect(
+          (screen.getByRole('button', { name: 'Project' }) as HTMLButtonElement).disabled,
+        ).toBe(false),
+      );
+      expect(screen.queryByText(/Last downloaded/)).toBeNull();
     });
 
     test('starting a new project saves the empty project and forgets the download time', async () => {

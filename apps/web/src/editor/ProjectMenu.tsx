@@ -20,20 +20,49 @@ export interface ProjectMenuProps {
 type Confirming = 'open' | 'new' | null;
 type Notice = { kind: 'done' | 'error'; messages: string[] } | null;
 
-/** When the project was last downloaded, kept up to date, and a way to set it. */
-function useLastDownloaded(persistence: Persistence | undefined) {
+/**
+ * When the project was last downloaded, read from the saved record, and a way to record a new
+ * time. The record is read again whenever this tab's right to edit changes (`readOnly`) and
+ * whenever its lock changes: the editing tab may have downloaded, or started a new project,
+ * since this one last read it. A read replaces the value outright, but never one that began
+ * before, or while, this tab recorded a time of its own.
+ */
+function useLastDownloaded(persistence: Persistence | undefined, readOnly: boolean) {
   const [at, setAt] = useState<string | null>(null);
+  /** Bumped by every change made here, so that an older read can't undo it. */
+  const changes = useRef(0);
+  const writing = useRef(0);
   useEffect(() => {
     if (!persistence) return;
     let live = true;
-    void persistence.meta.readLastDownloadedAt().then((saved) => {
-      if (live) setAt((current) => current ?? saved);
-    });
+    const read = () => {
+      const seen = changes.current;
+      void persistence.meta.readLastDownloadedAt().then((saved) => {
+        if (live && changes.current === seen && writing.current === 0) setAt(saved);
+      });
+    };
+    read();
+    const stop = persistence.lock.subscribe(read);
     return () => {
       live = false;
+      stop();
     };
-  }, [persistence]);
-  return [at, setAt] as const;
+  }, [persistence, readOnly]);
+  const record = useCallback(
+    async (next: string | null) => {
+      changes.current += 1;
+      writing.current += 1;
+      setAt(next);
+      try {
+        await persistence?.meta.writeLastDownloadedAt(next);
+      } finally {
+        writing.current -= 1;
+        changes.current += 1;
+      }
+    },
+    [persistence],
+  );
+  return [at, record] as const;
 }
 
 /**
@@ -62,7 +91,7 @@ export function ProjectMenu({
   const [confirming, setConfirming] = useState<Confirming>(null);
   const [notice, setNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState(false);
-  const [lastDownloadedAt, setLastDownloadedAt] = useLastDownloaded(persistence);
+  const [lastDownloadedAt, recordLastDownloaded] = useLastDownloaded(persistence, readOnly);
 
   /** Closes the menu and puts focus back on the button that opened it. */
   const close = useCallback(() => {
@@ -76,6 +105,8 @@ export function ProjectMenu({
     if (readOnly) {
       setOpen(false);
       setConfirming(null);
+      // What was said about the project this tab had is no longer about the one it will have.
+      setNotice(null);
     }
   }, [readOnly]);
 
@@ -102,9 +133,8 @@ export function ProjectMenu({
       return;
     }
     const at = now().toISOString();
-    setLastDownloadedAt(at);
     setNotice({ kind: 'done', messages: [`Downloaded ${fileName}.`] });
-    await persistence?.meta.writeLastDownloadedAt(at);
+    await recordLastDownloaded(at);
   };
 
   const chooseFile = () => {
@@ -146,9 +176,10 @@ export function ProjectMenu({
     try {
       const project = newProject();
       await persistence?.storage.startNew(project);
-      await persistence?.meta.writeLastDownloadedAt(null);
+      // The tab may have lost the editing lock while the copy was cleared.
       if (readOnlyRef.current) return;
-      setLastDownloadedAt(null);
+      await recordLastDownloaded(null);
+      if (readOnlyRef.current) return;
       store.setAnalysis(null);
       store.replaceProject(project);
       close();

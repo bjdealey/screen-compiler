@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { findComponents } from './components.ts';
@@ -7,6 +8,7 @@ import {
   createAnalysisProgram,
   createCompilerHost,
   nodeFileSystem,
+  withoutReferenceDirectives,
   type AnalysisInput,
   type RealFileSystem,
 } from './host.ts';
@@ -190,5 +192,94 @@ describe('the compiler host', () => {
     );
     const names = program.getSourceFiles().map((file) => file.fileName);
     expect(names).toContain(`${APP_ROOT}/src/types.d.ts`);
+  });
+
+  describe('uploaded source is untrusted', () => {
+    const realFile = fileURLToPath(new URL('../../package.json', import.meta.url)).replaceAll(
+      '\\',
+      '/',
+    );
+    const realDir = realFile.replace(/\/[^/]*$/, '');
+    const upload = (content: string): AnalysisInput => ({
+      files: [{ kind: 'source', path: 'src/evil.ts', content }],
+      assetPaths: [],
+      aliases: [],
+    });
+    const touched = (calls: string[]) =>
+      calls.filter((path) => path.includes('package.json') && !path.includes('node_modules'));
+
+    it('never asks the real file system about a /// <reference path> to a real file', () => {
+      for (const reference of [
+        realFile,
+        '../../../../apps/api/package.json',
+        `${realDir}/src/analyze/host.ts`,
+      ]) {
+        const realFs = recordingFileSystem();
+        const { program } = createAnalysisProgram(
+          upload(`/// <reference path="${reference}" />\nexport const x = 1;`),
+          realFs,
+        );
+        program.getSemanticDiagnostics();
+        expect(touched(realFs.calls)).toEqual([]);
+        expect(realFs.calls.filter((path) => path.includes('analyze/host'))).toEqual([]);
+        const names = program.getSourceFiles().map((file) => file.fileName);
+        expect(names.filter((name) => !name.startsWith(APP_ROOT))).not.toContain(realFile);
+        expect(names.some((name) => name.endsWith('analyze/host.ts'))).toBe(false);
+      }
+    });
+
+    it('never asks the real file system about a /// <reference types> or an absolute import', () => {
+      const realFs = recordingFileSystem();
+      const { program } = createAnalysisProgram(
+        upload(
+          `/// <reference types="${realDir}" />\nimport x from '${realFile}';\nexport const y = x;`,
+        ),
+        realFs,
+      );
+      program.getSemanticDiagnostics();
+      expect(touched(realFs.calls)).toEqual([]);
+      // the package folder itself is only ever asked about as a parent of node_modules
+      expect(
+        realFs.calls.filter(
+          (path) => path.startsWith(realDir) && path !== realDir && !path.includes('node_modules'),
+        ),
+      ).toEqual([]);
+    });
+
+    it('refuses every real path outside the type libraries, without asking', () => {
+      const realFs = recordingFileSystem();
+      const { host } = createCompilerHost(input, realFs);
+      const before = realFs.calls.length;
+      expect(host.fileExists(realFile)).toBe(false);
+      expect(host.readFile(realFile)).toBeUndefined();
+      expect(host.directoryExists?.(`${realDir}/src`)).toBe(false);
+      expect(host.realpath?.(realFile)).toBe(realFile);
+      expect(host.getSourceFile(realFile, ts.ScriptTarget.ES2022)).toBeUndefined();
+      expect(host.fileExists(`${realDir}/src/../package.json`)).toBe(false);
+      expect(
+        host.readFile(`${realDir}/node_modules/@types/react/../../package.json`),
+      ).toBeUndefined();
+      expect(
+        host.readFile(`${realDir}/node_modules/@types/react/package.json.bak`),
+      ).toBeUndefined();
+      expect(realFs.calls.length).toBe(before);
+    });
+
+    it('still reads TypeScript libs and React types', () => {
+      const realFs = recordingFileSystem();
+      const { host } = createCompilerHost(input, realFs);
+      const lib = host.getDefaultLibFileName({});
+      expect(host.fileExists(lib)).toBe(true);
+      expect(host.getSourceFile(lib, ts.ScriptTarget.ES2022)).toBeDefined();
+    });
+
+    it('blanks reference directives without moving anything', () => {
+      const content =
+        '/// <reference path="/etc/passwd" />\n///<reference types="x"/>\nexport const a = 1;';
+      const blanked = withoutReferenceDirectives(content);
+      expect(blanked).toHaveLength(content.length);
+      expect(blanked).not.toContain('reference');
+      expect(blanked.endsWith('\nexport const a = 1;')).toBe(true);
+    });
   });
 });

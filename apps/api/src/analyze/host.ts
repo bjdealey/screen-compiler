@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   resolveImport,
@@ -74,6 +75,124 @@ const AMBIENT_FILE = `${APP_ROOT}/__ambient__.d.ts`;
 /** Where React's types are looked for from: this package's own node_modules. */
 const ANCHOR_FILE = fileURLToPath(import.meta.url).replaceAll('\\', '/');
 
+const toSlashes = (path: string): string => path.replaceAll('\\', '/');
+
+/** The folder of the package a resolved file belongs to, found from its `node_modules/<name>` part. */
+function packageRootOf(fileName: string, name: string): string | undefined {
+  const marker = `/node_modules/${name}/`;
+  const at = fileName.lastIndexOf(marker);
+  return at === -1 ? undefined : fileName.slice(0, at + marker.length - 1);
+}
+
+/** A path and, when it's a link, the real path it leads to. */
+function withRealPath(path: string): string[] {
+  try {
+    return [path, toSlashes(fs.realpathSync(path))];
+  } catch {
+    return [path];
+  }
+}
+
+/**
+ * The only real folders the analysis may read: TypeScript's libs, `@types/react` and the packages
+ * it depends on. Uploaded source is untrusted, so anything else (a `/// <reference path>` to a
+ * real file, an absolute import) is refused before it reaches the real file system.
+ */
+function findAllowedRoots(): string[] {
+  const roots = new Set<string>(
+    withRealPath(
+      toSlashes(ts.getDefaultLibFilePath(ANALYSIS_COMPILER_OPTIONS)).replace(/\/[^/]*$/, ''),
+    ),
+  );
+  // A package is reached through its link in node_modules and through where the link leads.
+  const addPackage = (
+    specifier: string,
+    containingFile: string,
+    name: string,
+  ): string | undefined => {
+    let first: string | undefined;
+    for (const preserveSymlinks of [false, true]) {
+      const options = { ...ANALYSIS_COMPILER_OPTIONS, preserveSymlinks };
+      const resolved = ts.resolveModuleName(
+        specifier,
+        containingFile,
+        options,
+        ts.sys,
+      ).resolvedModule;
+      const root =
+        resolved === undefined
+          ? undefined
+          : packageRootOf(toSlashes(resolved.resolvedFileName), name);
+      if (root === undefined) continue;
+      first ??= root;
+      for (const path of withRealPath(root)) roots.add(path);
+    }
+    return first;
+  };
+  const reactRoot = addPackage('react', ANCHOR_FILE, '@types/react');
+  if (reactRoot === undefined) return [...roots];
+  try {
+    const manifest = JSON.parse(fs.readFileSync(`${reactRoot}/package.json`, 'utf8')) as {
+      dependencies?: Record<string, string>;
+    };
+    for (const name of Object.keys(manifest.dependencies ?? {})) {
+      addPackage(name, `${reactRoot}/index.d.ts`, name);
+    }
+  } catch {
+    // no manifest to read: only React's own types are allowed
+  }
+  return [...roots];
+}
+
+let allowedRoots: string[] | undefined;
+
+function insideRoot(path: string, root: string): boolean {
+  return path === root || path.startsWith(`${root}/`);
+}
+
+/** Type declarations and package manifests inside an allowed root. */
+function isAllowedFile(path: string): boolean {
+  allowedRoots ??= findAllowedRoots();
+  const clean = posix.normalize(toSlashes(path));
+  return (
+    clean === toSlashes(path) &&
+    /(\.d\.[cm]?ts|\/package\.json)$/.test(clean) &&
+    allowedRoots.some((root) => insideRoot(clean, root))
+  );
+}
+
+/** An allowed root, a folder inside one, or a folder above one (resolution walks up through them). */
+function isAllowedDirectory(path: string): boolean {
+  allowedRoots ??= findAllowedRoots();
+  const clean = posix.normalize(toSlashes(path));
+  return (
+    clean === toSlashes(path) &&
+    allowedRoots.some((root) => insideRoot(clean, root) || insideRoot(root, clean))
+  );
+}
+
+/** The real file system, narrowed to what the analysis may read. */
+export function allowlistedFileSystem(realFs: RealFileSystem): RealFileSystem {
+  return {
+    fileExists: (path) => isAllowedFile(path) && realFs.fileExists(path),
+    directoryExists: (path) => isAllowedDirectory(path) && realFs.directoryExists(path),
+    readFile: (path) => (isAllowedFile(path) ? realFs.readFile(path) : undefined),
+    realpath: (path) =>
+      isAllowedFile(path) || isAllowedDirectory(path) ? realFs.realpath(path) : path,
+  };
+}
+
+/**
+ * Blanks the `/// <reference path>` and `/// <reference types>` lines of uploaded source, keeping
+ * every position, so a directive can't make the compiler look for a file the upload names.
+ */
+export function withoutReferenceDirectives(content: string): string {
+  return content.replace(
+    /^[ \t]*\/\/\/[ \t]*<reference\s+(?:path|types)\b[^\n]*/gm,
+    (line) => `//${' '.repeat(Math.max(0, line.length - 2))}`,
+  );
+}
+
 // Source files of real files (TypeScript's libs, React's types) are the same for every request,
 // so they're parsed once and shared by every program.
 const realSourceFiles = new Map<string, ts.SourceFile>();
@@ -105,14 +224,16 @@ function specifiersOf(content: string): string[] {
 /** The compiler host over the uploaded files: in memory, except for React's types and libs. */
 export function createCompilerHost(
   input: AnalysisInput,
-  realFs: RealFileSystem = nodeFileSystem,
+  unguardedFs: RealFileSystem = nodeFileSystem,
 ): { host: ts.CompilerHost; rootNames: string[] } {
+  const realFs = allowlistedFileSystem(unguardedFs);
   const toVirtual = (path: AppPath): string => `${APP_ROOT}/${path}`;
   const memory = new Map<string, string>();
   const filePaths = new Set<AppPath>(input.assetPaths);
   for (const file of input.files) {
     filePaths.add(file.path);
-    if (extensionOf(file.path) !== undefined) memory.set(toVirtual(file.path), file.content);
+    if (extensionOf(file.path) !== undefined)
+      memory.set(toVirtual(file.path), withoutReferenceDirectives(file.content));
   }
 
   // The real file system is only ever asked about paths outside APP_ROOT.

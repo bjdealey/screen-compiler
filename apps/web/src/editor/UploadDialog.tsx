@@ -7,6 +7,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from 'react';
+import { serializeProject } from '@screen-compiler/shared';
 import {
   defaultPastePath,
   fromBrowserFile,
@@ -68,7 +69,12 @@ export function UploadDialog({ id: dialogId, onClose }: { id?: string; onClose: 
 
     busy.current = true;
     try {
-      const prepared = await prepareUpload(chosen.map(fromBrowserFile), target.dir);
+      const prepared = await prepareUpload(
+        chosen.map(fromBrowserFile),
+        target.dir,
+        undefined,
+        new TextEncoder().encode(serializeProject(store.getState().project)).length,
+      );
       if (prepared.refused.length > 0) {
         return setOutcome({ added: [], skipped: prepared.skipped, errors: prepared.refused });
       }
@@ -78,11 +84,13 @@ export function UploadDialog({ id: dialogId, onClose }: { id?: string; onClose: 
         skipped: prepared.skipped,
         errors: result.ok ? [] : result.error.split('\n'),
       });
-    } catch {
+    } catch (error) {
+      // prepareUpload names the files it can't read; anything else is not a read failure.
+      const detail = error instanceof Error ? ` (${error.message})` : '';
       setOutcome({
         added: [],
         skipped: [],
-        errors: ["A file couldn't be read, so nothing was added."],
+        errors: [`The upload failed unexpectedly, so nothing was added${detail}.`],
       });
     } finally {
       busy.current = false;

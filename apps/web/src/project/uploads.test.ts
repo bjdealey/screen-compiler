@@ -149,6 +149,59 @@ describe('prepareUpload', () => {
     expect(result.files.map((f) => f.path)).toEqual(['src/assets/photo.png']);
   });
 
+  test('refuses many assets that are each under the cap but over the limit together, without reading any', async () => {
+    let reads = 0;
+    const pngs = Array.from({ length: 5 }, (_, i) =>
+      input(`img${i}.png`, '', {
+        size: 3 * 1024 * 1024,
+        readBytes: () => {
+          reads += 1;
+          return Promise.resolve(new Uint8Array());
+        },
+      }),
+    );
+    const result = await prepareUpload(pngs, 'src/assets');
+    expect(reads).toBe(0);
+    expect(result.files).toEqual([]);
+    expect(result.refused).toHaveLength(1);
+    expect(result.refused[0]).toMatch(
+      /^Adding src\/assets\/img0\.png, src\/assets\/img1\.png, src\/assets\/img2\.png and 2 more would take the project past a limit: /,
+    );
+    expect(result.refused[0]).toContain('at most 10.0 MB');
+  });
+
+  test('counts the project as it is now against the limit', async () => {
+    const png = (read: () => void) =>
+      input('a.png', '', {
+        size: 1024 * 1024,
+        readBytes: () => {
+          read();
+          return Promise.resolve(new Uint8Array());
+        },
+      });
+    const small = await prepareUpload([png(() => undefined)], 'src', LIMITS, 0);
+    expect(small.refused).toEqual([]);
+    let reads = 0;
+    const full = await prepareUpload(
+      [png(() => (reads += 1))],
+      'src',
+      LIMITS,
+      LIMITS.maxProjectBytes - 1000,
+    );
+    expect(reads).toBe(0);
+    expect(full.refused).toHaveLength(1);
+    expect(full.refused[0]).toContain('src/a.png');
+  });
+
+  test('a file that cannot be read is named, and nothing is added', async () => {
+    const broken = input('Broken.tsx', '', {
+      readBytes: () => Promise.reject(new Error('NotReadableError')),
+    });
+    const result = await prepareUpload([input('Fine.tsx', 'x'), broken], 'src');
+    expect(result.files).toEqual([]);
+    expect(result.refused).toEqual(["src/Broken.tsx couldn't be read."]);
+  });
+
   test('a later file at the same path wins', async () => {
     const result = await prepareUpload([input('a.ts', '1'), input('a.ts', '2')], 'src');
     expect(result.files).toEqual([{ kind: 'source', path: 'src/a.ts', content: '2' }]);

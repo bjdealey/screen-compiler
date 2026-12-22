@@ -47,6 +47,9 @@ const ASSET_TYPES: Record<string, string> = {
   otf: 'font/otf',
 };
 
+/** Room for "data:<mime>;base64," in front of an asset's encoded bytes. */
+const DATA_URL_PREFIX_BYTES = 40;
+
 const PASTE_EXTENSIONS = new Set(['ts', 'tsx', 'css']);
 
 export const SKIP_MESSAGES: Record<SkipReason, string> = {
@@ -71,8 +74,7 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-async function toProjectFile(path: AppPath, input: UploadInput): Promise<ProjectFile> {
-  const bytes = await input.readBytes();
+function toProjectFile(path: AppPath, bytes: Uint8Array): ProjectFile {
   const extension = extensionOf(path);
   const mime = ASSET_TYPES[extension];
   if (mime !== undefined) {
@@ -80,6 +82,14 @@ async function toProjectFile(path: AppPath, input: UploadInput): Promise<Project
   }
   const content = new TextDecoder().decode(bytes);
   return { kind: extension === 'css' ? 'css' : 'source', path, content };
+}
+
+/** What a file will take once stored: a data URL is a third larger than the bytes it holds. */
+function estimatedStoredSize(input: UploadInput, path: AppPath): number {
+  if (input.size === undefined) return 0;
+  return ASSET_TYPES[extensionOf(path)] !== undefined
+    ? Math.ceil(input.size / 3) * 4 + DATA_URL_PREFIX_BYTES
+    : input.size;
 }
 
 /** Why one file is too big to even read, or null. */
@@ -111,30 +121,58 @@ export async function prepareUpload(
   inputs: UploadInput[],
   targetDir: AppPath,
   limits: Limits = LIMITS,
+  /** The size of the project as saved now, so the upload is judged against what is left. */
+  currentProjectBytes = 0,
 ): Promise<PreparedUpload> {
   const { accepted, skipped } = uploadPaths(
     targetDir,
     inputs.map(({ name, relativePath }) => ({ name, relativePath })),
   );
+  const skippedFiles = skipped.map(({ index, reason }) => {
+    const input = inputs[index]!;
+    return { name: input.relativePath || input.name, reason };
+  });
 
+  // Nothing is read until every file has passed: one that is too big alone, then all of them
+  // together against the project limit. A later file at the same path replaces an earlier one.
   const refused: string[] = [];
-  const byPath = new Map<AppPath, ProjectFile>();
+  const wanted = new Map<AppPath, UploadInput>();
   for (const { index, path } of accepted) {
     const input = inputs[index]!;
     const problem = tooBig(input, path, limits);
-    if (problem !== null) {
-      refused.push(problem);
+    if (problem !== null) refused.push(problem);
+    else wanted.set(path, input);
+  }
+  if (refused.length === 0) {
+    const sizes = [...wanted].map(([path, input]) => ({
+      path,
+      bytes: estimatedStoredSize(input, path),
+    }));
+    const total = sizes.reduce((sum, { bytes }) => sum + bytes, 0) + currentProjectBytes;
+    if (total > limits.maxProjectBytes) {
+      const largest = sizes.sort((a, b) => b.bytes - a.bytes).map(({ path }) => path);
+      refused.push(
+        `Adding ${nameFiles(largest)} would take the project past a limit: The project would be about ${formatSize(total)} when saved; it can be at most ${formatSize(limits.maxProjectBytes)}.`,
+      );
+    }
+  }
+  if (refused.length > 0) return { files: [], skipped: skippedFiles, refused };
+
+  const byPath = new Map<AppPath, ProjectFile>();
+  for (const [path, input] of wanted) {
+    let bytes: Uint8Array;
+    try {
+      bytes = await input.readBytes();
+    } catch {
+      refused.push(`${path} couldn't be read.`);
       continue;
     }
-    byPath.set(path, await toProjectFile(path, input));
+    byPath.set(path, toProjectFile(path, bytes));
   }
 
   return {
-    files: [...byPath.values()],
-    skipped: skipped.map(({ index, reason }) => {
-      const input = inputs[index]!;
-      return { name: input.relativePath || input.name, reason };
-    }),
+    files: refused.length > 0 ? [] : [...byPath.values()],
+    skipped: skippedFiles,
     refused,
   };
 }

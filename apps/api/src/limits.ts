@@ -69,19 +69,28 @@ function tooLarge(limit: number, path?: string): ApiFailure {
   );
 }
 
-/** Far past any real screen (64 nodes deep is about 130 levels of JSON). */
+/** Far past any real screen: 64 nodes deep is about 130 levels of JSON. */
 const MAX_NESTING = 256;
+/** Far past any real export: 2,000 nodes and 5,000 asset paths are about 60,000 values. */
+export const MAX_EXPORT_VALUES = 200_000;
 
 /**
- * Throws 422 when the parsed body nests deeper than anything real does. An export's body is
- * copied to a worker and checked there, and both recurse: without this, a body of brackets
- * overflows the stack and is answered 500.
+ * Throws 422 when the parsed body holds more values, or nests deeper, than anything real does.
+ * An export's body is copied to a worker and checked there, so this bounds what is copied: a
+ * 5 MB list of millions of entries takes hundreds of MB to copy and check, and a body of
+ * brackets overflows the stack.
  */
-export function checkNesting(body: unknown, depth = 1): void {
-  if (typeof body !== 'object' || body === null) return;
-  if (depth > MAX_NESTING) throw invalidBody('is nested too deeply');
+export function checkExportSize(body: unknown): void {
+  let values = 0;
   // This recursion stops at MAX_NESTING, so it can't overflow.
-  for (const inner of Object.values(body)) checkNesting(inner, depth + 1);
+  const walk = (value: unknown, depth: number): void => {
+    values += 1;
+    if (values > MAX_EXPORT_VALUES) throw invalidBody('holds too many values');
+    if (typeof value !== 'object' || value === null) return;
+    if (depth > MAX_NESTING) throw invalidBody('is nested too deeply');
+    for (const inner of Object.values(value)) walk(inner, depth + 1);
+  };
+  walk(body, 1);
 }
 
 /**

@@ -314,9 +314,9 @@ describe('POST /api/export refuses a bad request', () => {
   });
 
   // Zod overflows the stack collecting this many issues, which mustn't become a 500.
-  test('with 422 when a screen has a great many invalid props', async () => {
-    const props = Object.fromEntries(Array.from({ length: 200_000 }, (_, i) => [`p${i}`, 0]));
-    const body = requestFor(screenOf([button('b', props as unknown as InstanceNode['props'])]));
+  test('with 422 when a screen has a great many invalid nodes', async () => {
+    const children = Array.from({ length: 150_000 }, () => 0);
+    const body = requestFor(screenOf(children as unknown as LayoutNode[]));
 
     const res = await post(await appInThread(), body);
 
@@ -324,16 +324,31 @@ describe('POST /api/export refuses a bad request', () => {
     expect((await errorOf(res)).code).toBe('VALIDATION_ERROR');
   }, 20_000);
 
-  // Validating a list like this takes more memory than the server has, so it happens in a
-  // worker, whose heap is capped: the server itself carries on.
-  test('without falling over when a 5 MB screen is millions of invalid entries', async () => {
+  test('with 422 before it reaches a worker when a 5 MB screen is millions of entries', async () => {
+    const run = vi.fn();
     const body = JSON.stringify(valid).replace(
       '"children":[]',
       `"children":[${'0,'.repeat(2_000_000)}0]`,
     );
+
+    const res = await send(createApp({ release, pool: { warm: true, run } }), body);
+
+    expect(res.status).toBe(422);
+    expect((await errorOf(res)).details).toEqual({
+      issues: [{ path: '', message: 'holds too many values' }],
+    });
+    expect(run).not.toHaveBeenCalled();
+  }, 20_000);
+
+  // Under the count above, checking a list like this still takes more than a worker's heap.
+  test('without falling over when checking the screen takes more memory than a worker has', async () => {
+    const props = Object.fromEntries(Array.from({ length: 150_000 }, (_, i) => [`p${i}`, {}]));
     const app = createApp({ release, pool: makePool() });
 
-    const res = await send(app, body);
+    const res = await post(
+      app,
+      requestFor(screenOf([button('b', props as InstanceNode['props'])])),
+    );
 
     expect([422, 503]).toContain(res.status);
     expect((await post(app, valid, '198.51.100.9')).status).toBe(200);

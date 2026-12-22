@@ -59,9 +59,9 @@ function parseRequest(payload: unknown): ExportRequest {
 }
 
 /**
- * The 'export' job. The body is checked here, in the worker, and not by the route: checking a
- * 5 MB screen of invalid entries takes more memory than the server has, and a worker's is
- * capped. Its refusals are returned, because a thrown error doesn't cross to the main thread.
+ * The 'export' job. The body is checked here, in the worker, and not by the route: a screen of
+ * invalid entries takes hundreds of MB to check, and a worker's memory is capped. Its refusals
+ * are returned, because a thrown error doesn't cross to the main thread.
  */
 export async function exportJob(payload: unknown): Promise<ExportOutcome> {
   try {

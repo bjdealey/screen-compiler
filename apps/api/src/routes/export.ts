@@ -2,7 +2,7 @@ import type { Context } from 'hono';
 import type { AnalysisPool, ApiEnv } from '../app.ts';
 import { ApiFailure } from '../errors.ts';
 import type { ExportOutcome } from '../export/index.ts';
-import { checkNesting } from '../limits.ts';
+import { checkExportSize } from '../limits.ts';
 
 /**
  * POST /api/export: the 'export' job in a pool worker, which checks the body against
@@ -14,7 +14,7 @@ import { checkNesting } from '../limits.ts';
 export function exportRoute(pool: AnalysisPool) {
   return async (c: Context<ApiEnv>) => {
     const body = c.get('body');
-    checkNesting(body);
+    checkExportSize(body);
     const outcome = await pool.run<ExportOutcome>(c.get('clientKey'), 'export', body);
     if ('refused' in outcome) {
       const { code, message, details } = outcome.refused;

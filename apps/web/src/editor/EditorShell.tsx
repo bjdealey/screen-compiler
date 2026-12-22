@@ -5,6 +5,7 @@ import type { EditorStore } from '../project/store.ts';
 import type { AnalyzeInput, AnalyzeResult } from '../api/client.ts';
 import { EditorStoreProvider, ReadOnlyProvider } from './EditorContext.tsx';
 import { Inspector } from './Inspector.tsx';
+import { Layers } from './Layers.tsx';
 import { Library } from './Library.tsx';
 import { Screens } from './Screens.tsx';
 import { Settings } from './Settings.tsx';
@@ -94,7 +95,9 @@ export function EditorShell({ store, analyze, persistence, reloading = false }: 
               <aside aria-label="Library" className="editor-panel" data-region="library">
                 <Library />
               </aside>
-              <aside aria-label="Layers" className="editor-panel" data-region="layers" />
+              <aside aria-label="Layers" className="editor-panel" data-region="layers">
+                <Layers />
+              </aside>
             </div>
             <main aria-label="Canvas" className="editor-canvas" data-region="canvas" />
             <aside aria-label="Inspector" className="editor-panel" data-region="inspector">

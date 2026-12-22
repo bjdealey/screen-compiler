@@ -145,6 +145,17 @@ describe('dropTarget', () => {
     expect(at(10, 10, 0)).toBeNull();
   });
 
+  test('an empty screen has no box to point at, so a drop anywhere on its frame is inside it', () => {
+    // The frame reports a root with nothing in it as having no height.
+    const found = dropTarget({ x: 100, y: 300 }, [rect('root', 0, 0, 390, 0)], 1, group('root'));
+    expect(found?.placement).toEqual({ kind: 'inside', parent: 'root', index: 0 });
+    expect(found?.indicator).toEqual({ kind: 'box', x: 0, y: 0, width: 390, height: 0 });
+  });
+
+  test('an empty screen that has not been drawn yet takes no drop', () => {
+    expect(dropTarget({ x: 100, y: 300 }, [], 1, group('root'))).toBeNull();
+  });
+
   test('a component with text or no children is only ever beside', () => {
     const text = group('root', [instance('t', 'hello')]);
     const boxes = [rect('root', 0, 0, 100, 100), rect('t', 0, 0, 100, 100)];

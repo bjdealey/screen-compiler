@@ -316,10 +316,10 @@ describe('POST /api/export refuses a bad request', () => {
     expect(run).not.toHaveBeenCalled();
   });
 
-  // Zod overflows the stack collecting this many issues, which mustn't become a 500.
-  test('with 422 when a screen has a great many invalid nodes', async () => {
-    const children = Array.from({ length: 150_000 }, () => 0);
-    const body = requestFor(screenOf(children as unknown as LayoutNode[]));
+  // Zod overflows the stack collecting this many issues of a record, which mustn't become a 500.
+  test('with 422 when a screen has a great many invalid props', async () => {
+    const props = Object.fromEntries(Array.from({ length: 150_000 }, (_, i) => [`p${i}`, {}]));
+    const body = requestFor(screenOf([button('b', props as InstanceNode['props'])]));
 
     const res = await post(await appInThread(), body);
 

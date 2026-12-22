@@ -52,7 +52,7 @@ function parseRequest(payload: unknown): ExportRequest {
   try {
     return validate(exportRequestSchema, payload);
   } catch (error) {
-    // Zod overflows the stack collecting a great many issues: the body is still just invalid.
+    // Zod overflows the stack collecting a record’s great many issues: the body is just invalid.
     if (error instanceof RangeError) throw invalidBody('is not valid');
     throw error;
   }

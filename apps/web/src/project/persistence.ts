@@ -1,10 +1,12 @@
 import { holdEditingLock, type TabLock } from './tabLock.ts';
 import {
   createAnalysisCache,
+  createMetaStorage,
   createProjectStorage,
   openKeyValueStore,
   type AnalysisCache,
   type KeyValueStore,
+  type MetaStorage,
   type ProjectStorage,
 } from './storage.ts';
 
@@ -12,6 +14,8 @@ import {
 export interface Persistence {
   storage: ProjectStorage;
   analysisCache: AnalysisCache;
+  /** When the project was last downloaded. */
+  meta: MetaStorage;
   lock: TabLock;
   /** The release the editor was built from; part of the analysis cache's key. */
   release: string;
@@ -62,6 +66,7 @@ export function createPersistence(options: PersistenceOptions): Persistence {
   return {
     storage,
     analysisCache: createAnalysisCache(store),
+    meta: createMetaStorage(store),
     lock,
     release: options.release,
     subscribeWarning(listener) {

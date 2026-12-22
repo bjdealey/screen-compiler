@@ -396,3 +396,21 @@ describe('saving and the editing tab', () => {
     expect(document.querySelector('.editor-body')?.hasAttribute('inert')).toBe(false);
   });
 });
+
+describe('project menu', () => {
+  test('is in the header, and disabled in a read-only tab', async () => {
+    const { persistence } = fakePersistence({ mode: 'read-only' });
+    render(<EditorShell store={createEditorStore(project())} persistence={persistence} />);
+    const button = screen.getByRole('button', { name: 'Project' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    await act(async () => {});
+  });
+
+  test('is enabled in the editing tab', async () => {
+    const { persistence } = fakePersistence();
+    render(<EditorShell store={createEditorStore(project())} persistence={persistence} />);
+    const button = screen.getByRole('button', { name: 'Project' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    await act(async () => {});
+  });
+});

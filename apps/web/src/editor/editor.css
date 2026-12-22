@@ -284,3 +284,38 @@
 .layers-row[data-drop='inside'] {
   border-color: #1d4ed8;
 }
+.project-menu {
+  position: relative;
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.project-menu-list {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 14rem;
+  padding: 0.5rem;
+  background: #fff;
+  border: 1px solid #d4d4d8;
+  border-radius: 0.25rem;
+}
+.project-menu-confirm {
+  padding: 0.5rem 0;
+  max-width: 22rem;
+}
+.project-menu-status {
+  color: #52525b;
+}
+.project-menu-error {
+  color: #991b1b;
+}
+.project-menu-error p,
+.project-menu-notice p {
+  margin: 0;
+}

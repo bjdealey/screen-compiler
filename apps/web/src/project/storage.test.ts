@@ -9,11 +9,13 @@ import {
 } from '@screen-compiler/shared';
 import {
   ANALYSIS_KEY,
+  META_KEY,
   PROJECT_KEY,
   SAVE_FAILED_MESSAGE,
   SAVE_INTERVAL_MS,
   analysisKey,
   createAnalysisCache,
+  createMetaStorage,
   createProjectStorage,
   projectFileName,
   type KeyValueStore,
@@ -505,5 +507,49 @@ describe('projectFileName', () => {
   test('is the slug of the name and .screens.json', () => {
     expect(projectFileName(project('My App!'))).toMatch(/\.screens\.json$/);
     expect(projectFileName(project('My App!'))).not.toContain(' ');
+  });
+});
+
+describe('meta record', () => {
+  const memory = (initial?: unknown, failing = false) => {
+    const data = new Map<string, unknown>(initial === undefined ? [] : [[META_KEY, initial]]);
+    const store: KeyValueStore = {
+      get: async (key) => {
+        if (failing) throw new Error('read refused');
+        return data.get(key);
+      },
+      set: async (key, value) => {
+        if (failing) throw new Error('quota');
+        data.set(key, value);
+      },
+    };
+    return { data, store };
+  };
+
+  test('is null before anything is recorded', async () => {
+    expect(await createMetaStorage(memory().store).readLastDownloadedAt()).toBeNull();
+  });
+
+  test('writes and reads back the time, and clears it with null', async () => {
+    const { data, store } = memory();
+    const meta = createMetaStorage(store);
+    expect(await meta.writeLastDownloadedAt('2026-01-02T03:04:05.000Z')).toBe(true);
+    expect(data.get(META_KEY)).toEqual({ lastDownloadedAt: '2026-01-02T03:04:05.000Z' });
+    expect(await meta.readLastDownloadedAt()).toBe('2026-01-02T03:04:05.000Z');
+    await meta.writeLastDownloadedAt(null);
+    expect(await meta.readLastDownloadedAt()).toBeNull();
+  });
+
+  test.each([['text'], [{ lastDownloadedAt: 5 }], [{ lastDownloadedAt: 'not a date' }]])(
+    'reads %j as null',
+    async (record) => {
+      expect(await createMetaStorage(memory(record).store).readLastDownloadedAt()).toBeNull();
+    },
+  );
+
+  test('a store that fails reads as null and reports a failed write', async () => {
+    const meta = createMetaStorage(memory(undefined, true).store);
+    expect(await meta.readLastDownloadedAt()).toBeNull();
+    expect(await meta.writeLastDownloadedAt('2026-01-02T03:04:05.000Z')).toBe(false);
   });
 });

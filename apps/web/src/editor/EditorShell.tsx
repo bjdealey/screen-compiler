@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { productName } from '@screen-compiler/shared';
 import type { Persistence } from '../project/persistence.ts';
 import type { EditorStore } from '../project/store.ts';
 import type { AnalyzeInput, AnalyzeResult } from '../api/client.ts';
 import { EditorStoreProvider, ReadOnlyProvider } from './EditorContext.tsx';
 import { DroppedPropsNotice } from './DroppedPropsNotice.tsx';
+import { ExportButton, ExportDialog } from './ExportDialog.tsx';
 import { Inspector } from './Inspector.tsx';
 import { Layers } from './Layers.tsx';
 import { Library } from './Library.tsx';
@@ -38,7 +39,20 @@ export function EditorShell({ store, analyze, persistence, reloading = false }: 
   // Only the tab that holds the lock edits: until it says so, and while the project is read
   // again after a takeover, nothing in the editor responds.
   const readOnly = tab.mode !== 'editing' || reloading;
-  useUndoShortcuts(store, !readOnly);
+  const [exportOpen, setExportOpen] = useState(false);
+  // The export dialog is modal: nothing behind it, shortcuts included, changes the project.
+  const exporting = exportOpen && !readOnly;
+  useUndoShortcuts(store, !readOnly && !exporting);
+  const exportButton = useRef<HTMLButtonElement>(null);
+  const wasExporting = useRef(false);
+  useEffect(() => {
+    // Here and not in the dialog: the button can take focus only once the editor isn't inert.
+    if (wasExporting.current && !exporting) exportButton.current?.focus();
+    wasExporting.current = exporting;
+  }, [exporting]);
+  useEffect(() => {
+    if (readOnly) setExportOpen(false);
+  }, [readOnly]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   useEffect(() => {
     document.title = productName;
@@ -47,7 +61,7 @@ export function EditorShell({ store, analyze, persistence, reloading = false }: 
   return (
     <EditorStoreProvider store={store}>
       <ReadOnlyProvider readOnly={readOnly}>
-        <div className="editor">
+        <div className="editor" inert={exporting}>
           <header className="editor-header">
             <h1>{productName}</h1>
             <ProjectMenu persistence={persistence} />
@@ -60,6 +74,7 @@ export function EditorShell({ store, analyze, persistence, reloading = false }: 
             >
               Settings
             </button>
+            <ExportButton ref={exportButton} onClick={() => setExportOpen(true)} />
           </header>
           {tab.reason ? (
             <div
@@ -112,6 +127,7 @@ export function EditorShell({ store, analyze, persistence, reloading = false }: 
             </aside>
           </div>
         </div>
+        {exporting ? <ExportDialog onClose={() => setExportOpen(false)} /> : null}
       </ReadOnlyProvider>
     </EditorStoreProvider>
   );

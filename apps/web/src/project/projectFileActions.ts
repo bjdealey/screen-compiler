@@ -48,8 +48,8 @@ export function projectDownload(project: Project): ProjectDownload {
 }
 
 /** Hands the browser the text as a file to save, through a link that is clicked and removed. */
-export function saveTextFile(fileName: string, text: string): void {
-  const blob = new Blob([text], { type: 'application/json' });
+export function saveTextFile(fileName: string, text: string, type = 'application/json'): void {
+  const blob = new Blob([text], { type });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;

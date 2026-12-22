@@ -1,9 +1,15 @@
 import type { JsonValue, PropKind, PropSpec, PropValue } from '@screen-compiler/shared';
 import ts from 'typescript';
+import {
+  ELEMENT_TYPES,
+  isJsxLike,
+  isReactSymbol,
+  members,
+  REACT_TYPES,
+  STRICT_ELEMENT_TYPES,
+} from './reactTypes.ts';
+import { buildTypeDefault } from './typeDefaults.ts';
 
-export const REACT_TYPES = /[\\/]@types[\\/]react[\\/]/;
-const ELEMENT_TYPES = new Set(['Element', 'ReactElement', 'ReactPortal']);
-const STRICT_ELEMENT_TYPES = new Set(['Element', 'ReactElement']);
 /** Standard classes whose values can't be written as literals. */
 const UNWRITABLE_GLOBALS = new Set(['Date', 'Map', 'Set']);
 /** Standard types that are searched: arrays, and the anonymous types of mapped types like Record. */
@@ -29,25 +35,6 @@ export function unwrap(expression: ts.Expression): ts.Expression {
     current = current.expression;
   }
   return current;
-}
-
-function isReactSymbol(symbol: ts.Symbol | undefined, names: Set<string>): boolean {
-  return (
-    symbol !== undefined &&
-    names.has(symbol.name) &&
-    (symbol.declarations ?? []).some((declaration) =>
-      REACT_TYPES.test(declaration.getSourceFile().fileName),
-    )
-  );
-}
-
-function members(type: ts.Type): ts.Type[] {
-  return type.isUnion() ? type.types : [type];
-}
-
-/** True for JSX.Element, ReactElement or ReactNode (which includes them), alone or in a union. */
-export function isJsxLike(type: ts.Type): boolean {
-  return members(type).some((member) => isReactSymbol(member.getSymbol(), ELEMENT_TYPES));
 }
 
 /** The function a component is written as, looking through `memo(...)` and `forwardRef(...)`. */
@@ -387,6 +374,13 @@ export function readProps(
     const initializer = defaults.get(property.name);
     const parameterDefault =
       initializer === undefined ? undefined : defaultValue(initializer, kind, options);
+    const typeDefault = buildTypeDefault(context, {
+      name: property.name,
+      kind,
+      options,
+      type,
+      node: typeNode,
+    });
     // A prop picked or omitted through a mapped type (Pick, Omit) doesn't carry its JSDoc over.
     const description = mapped.has(property.name)
       ? ''
@@ -398,6 +392,7 @@ export function readProps(
       kind,
       ...(options === undefined ? {} : { options }),
       ...(parameterDefault === undefined ? {} : { default: parameterDefault }),
+      ...(typeDefault === undefined ? {} : { typeDefault }),
       ...(description === '' ? {} : { description }),
       typeText: collapse(
         typeNode?.getText() ??

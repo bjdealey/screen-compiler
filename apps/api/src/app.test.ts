@@ -222,6 +222,7 @@ describe('/api request checks', () => {
       throw new Error('secret detail');
     });
     const res = await app.request('/boom');
+    expect(res.headers.get('cache-control')).toBeNull();
     expect(res.status).toBe(500);
     const error = await errorOf(res);
     expect(error.code).toBe('INTERNAL_ERROR');

@@ -4,6 +4,7 @@ import type { Persistence } from '../project/persistence.ts';
 import type { EditorStore } from '../project/store.ts';
 import type { AnalyzeInput, AnalyzeResult } from '../api/client.ts';
 import { EditorStoreProvider, ReadOnlyProvider } from './EditorContext.tsx';
+import { DroppedPropsNotice } from './DroppedPropsNotice.tsx';
 import { Inspector } from './Inspector.tsx';
 import { Layers } from './Layers.tsx';
 import { Library } from './Library.tsx';
@@ -31,7 +32,7 @@ export interface EditorShellProps {
 
 /** The editor page: library and layers on the left, canvas in the centre, inspector on the right. */
 export function EditorShell({ store, analyze, persistence, reloading = false }: EditorShellProps) {
-  const { outdated, error } = useAnalysis(store, analyze, persistence);
+  const { outdated, error, dropped, dismissDropped } = useAnalysis(store, analyze, persistence);
   const warning = useSaveWarning(persistence);
   const tab = useTabState(persistence);
   // Only the tab that holds the lock edits: until it says so, and while the project is read
@@ -92,6 +93,7 @@ export function EditorShell({ store, analyze, persistence, reloading = false }: 
               {error}
             </div>
           ) : null}
+          <DroppedPropsNotice dropped={dropped} onDismiss={dismissDropped} />
           <div className="editor-body" inert={readOnly}>
             <div className="editor-left">
               <Screens />

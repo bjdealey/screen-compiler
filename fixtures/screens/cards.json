@@ -1,0 +1,147 @@
+{
+  "id": "cards",
+  "name": "Cards",
+  "frame": {
+    "width": 768,
+    "height": 1024
+  },
+  "root": {
+    "type": "group",
+    "id": "cards-g14",
+    "direction": "column",
+    "gap": 8,
+    "padding": 16,
+    "align": "stretch",
+    "justify": "start",
+    "wrap": false,
+    "grow": false,
+    "children": [
+      {
+        "type": "instance",
+        "id": "i11",
+        "component": {
+          "file": "src/components/Card.tsx",
+          "exportName": "default"
+        },
+        "props": {
+          "title": {
+            "kind": "string",
+            "value": "Profile"
+          },
+          "elevation": {
+            "kind": "enum",
+            "value": 2
+          },
+          "footer": {
+            "kind": "node",
+            "value": "Updated today"
+          }
+        },
+        "children": [
+          {
+            "type": "instance",
+            "id": "i9",
+            "component": {
+              "file": "src/components/Avatar.tsx",
+              "exportName": "Avatar"
+            },
+            "props": {
+              "alt": {
+                "kind": "string",
+                "value": "Ada"
+              },
+              "size": {
+                "kind": "number",
+                "value": 64
+              }
+            },
+            "children": null,
+            "grow": false
+          },
+          {
+            "type": "instance",
+            "id": "i10",
+            "component": {
+              "file": "src/components/Profile.tsx",
+              "exportName": "Profile"
+            },
+            "props": {
+              "user": {
+                "kind": "json",
+                "value": {
+                  "name": "Ada",
+                  "age": 36,
+                  "address": {
+                    "city": "London",
+                    "tags": ["math"]
+                  }
+                }
+              },
+              "scores": {
+                "kind": "json",
+                "value": [1, 2, 3]
+              },
+              "badge": {
+                "kind": "element"
+              },
+              "onSelect": {
+                "kind": "function",
+                "isAsync": true,
+                "returns": true
+              },
+              "meta": {
+                "kind": "json",
+                "value": {
+                  "role": "admin"
+                }
+              },
+              "summary": {
+                "kind": "json",
+                "value": ["a", "b"]
+              }
+            },
+            "children": null,
+            "grow": false
+          }
+        ],
+        "grow": false
+      },
+      {
+        "type": "instance",
+        "id": "i12",
+        "component": {
+          "file": "src/components/Card.tsx",
+          "exportName": "default"
+        },
+        "props": {
+          "title": {
+            "kind": "string",
+            "value": "Empty"
+          },
+          "padded": {
+            "kind": "boolean",
+            "value": false
+          }
+        },
+        "children": "Nothing here yet",
+        "grow": false
+      },
+      {
+        "type": "instance",
+        "id": "i13",
+        "component": {
+          "file": "src/components/Greeting.tsx",
+          "exportName": "Greeting"
+        },
+        "props": {
+          "name": {
+            "kind": "string",
+            "value": "Ada"
+          }
+        },
+        "children": null,
+        "grow": false
+      }
+    ]
+  }
+}

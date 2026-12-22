@@ -11,7 +11,7 @@ import {
   type InstanceNode,
   type LayoutNode,
   type Project,
-} from './index';
+} from './index.ts';
 
 function group(children: LayoutNode[] = [], id = 'g'): GroupNode {
   return {

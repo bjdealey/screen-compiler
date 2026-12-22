@@ -1,4 +1,4 @@
-import type { CompiledStyle, ResolvedImport } from './api';
+import type { CompiledStyle, ResolvedImport } from './api.ts';
 import {
   appPathSchema,
   type AppPath,
@@ -8,7 +8,7 @@ import {
   type Project,
   type ProjectSettings,
   type Screen,
-} from './project';
+} from './project.ts';
 
 export type SkipReason = 'EXTENSION' | 'TEST_OR_STORY' | 'IGNORED_FOLDER' | 'BAD_PATH';
 

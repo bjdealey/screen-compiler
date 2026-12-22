@@ -13,7 +13,8 @@ import {
   type RealFileSystem,
 } from './host.ts';
 import { compileModules, unresolvedImportProblems, unresolvedImportsOf } from './modules.ts';
-import { findFunctionNode, isJsxLike, readProps, unwrap, type ReadProps } from './props.ts';
+import { findFunctionNode, readProps, unwrap, type ReadProps } from './props.ts';
+import { isJsxLike } from './reactTypes.ts';
 
 export interface ComponentsResult {
   /** Sorted by name, then by file. */
@@ -126,7 +127,8 @@ function diagnosticOf(path: AppPath, sourceFile: ts.SourceFile, d: ts.Diagnostic
  * const that returns JSX or is typed as a React component, named or default. Each has its name,
  * import kind, description, props and children setting, and the problems of its file
  * (SOURCE_ERROR), its props type (NO_PROPS_TYPE) and its imports (UNRESOLVED_IMPORT, read from the
- * compiled modules). Built defaults come from a later step.
+ * compiled modules), and REQUIRED_PROP_NEEDS_VALUE for a required prop with no default and no
+ * value built from its type.
  */
 export function findComponents(
   input: AnalysisInput,
@@ -200,6 +202,16 @@ export function findComponents(
           });
         } else if (propsType !== undefined) {
           read = readProps(program, propsType, declaration, findFunctionNode(declaration));
+        }
+      }
+
+      for (const prop of read.props) {
+        if (prop.required && prop.default === undefined && prop.typeDefault === undefined) {
+          problems.push({
+            code: 'REQUIRED_PROP_NEEDS_VALUE',
+            message: `The required prop ${prop.name} of ${name} has no value that can be built from its type (${prop.typeText}), so it needs one.`,
+            prop: prop.name,
+          });
         }
       }
 

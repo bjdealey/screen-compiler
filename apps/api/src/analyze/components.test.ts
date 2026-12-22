@@ -72,9 +72,20 @@ describe('findComponents on fixtures/components', () => {
     expect(names).not.toContain('greet');
   });
 
-  it('gives Broken a SOURCE_ERROR, Chart an UNRESOLVED_IMPORT, and no other component a problem', () => {
+  it('gives Broken a SOURCE_ERROR, Chart an UNRESOLVED_IMPORT, Schedule three REQUIRED_PROP_NEEDS_VALUE, and no other component a problem', () => {
     for (const component of result.components) {
-      if (component.name === 'Broken') {
+      if (component.name === 'Schedule') {
+        expect(
+          component.problems.map((problem) => [
+            problem.code,
+            'prop' in problem ? problem.prop : undefined,
+          ]),
+        ).toEqual([
+          ['REQUIRED_PROP_NEEDS_VALUE', 'status'],
+          ['REQUIRED_PROP_NEEDS_VALUE', 'start'],
+          ['REQUIRED_PROP_NEEDS_VALUE', 'window'],
+        ]);
+      } else if (component.name === 'Broken') {
         expect(component.problems.map((problem) => problem.code)).toEqual(['SOURCE_ERROR']);
       } else if (component.name === 'Chart') {
         expect(component.problems.map((problem) => problem.code)).toEqual(['UNRESOLVED_IMPORT']);

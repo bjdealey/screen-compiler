@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { compiledModuleSchema, compiledStyleSchema, type CompiledModule } from './api';
-import type { ComponentSpec, CompiledStyle } from './api';
-import { appPathSchema, componentRefSchema, screenSchema } from './project';
-import type { AppPath, NodeId, Screen } from './project';
+import { compiledModuleSchema, compiledStyleSchema, type CompiledModule } from './api.ts';
+import type { ComponentSpec, CompiledStyle } from './api.ts';
+import { appPathSchema, componentRefSchema, screenSchema } from './project.ts';
+import type { AppPath, NodeId, Screen } from './project.ts';
 
 /** The version of the editor <-> preview frame protocol. A message with another one is dropped. */
 export const PREVIEW_PROTOCOL = 1;

@@ -12,6 +12,8 @@ export default defineConfig({
   plugins: [react()],
   build: {
     sourcemap: 'hidden',
+    // The manifest lets scripts/bundle-size.mjs follow every chunk /preview.html can load.
+    manifest: true,
     // Two entries: the editor, and the sandboxed frame that runs the owner's components.
     rollupOptions: {
       input: {

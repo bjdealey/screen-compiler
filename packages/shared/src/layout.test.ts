@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupStyle, growWrapperStyle, type GroupNode } from './index';
+import { groupStyle, growWrapperStyle, type GroupNode } from './index.ts';
 
 function group(overrides: Partial<GroupNode> = {}): GroupNode {
   return {

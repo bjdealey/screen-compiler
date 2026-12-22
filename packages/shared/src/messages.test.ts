@@ -8,7 +8,7 @@ import {
   type EditorToPreview,
   type PreviewToEditor,
   type Screen,
-} from './index';
+} from './index.ts';
 
 const screen: Screen = {
   id: 's1',

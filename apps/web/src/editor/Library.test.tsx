@@ -315,3 +315,13 @@ describe('drag source', () => {
     expect(readDraggedComponent(bad('{"file":1}'))).toBeNull();
   });
 });
+
+describe('upload', () => {
+  test('opens the upload dialog and closes it again', () => {
+    setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
+    expect(screen.getByRole('dialog', { name: 'Add files to the project' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});

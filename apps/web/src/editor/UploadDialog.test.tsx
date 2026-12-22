@@ -1,0 +1,141 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, test } from 'vitest';
+import {
+  PROJECT_FORMAT,
+  PROJECT_VERSION,
+  defaultSettings,
+  type Project,
+} from '@screen-compiler/shared';
+import { createEditorStore, type EditorStore } from '../project/store.ts';
+import { EditorStoreProvider } from './EditorContext.tsx';
+import { UploadDialog } from './UploadDialog.tsx';
+
+afterEach(cleanup);
+
+const project = (files: Project['files'] = []): Project => ({
+  format: PROJECT_FORMAT,
+  version: PROJECT_VERSION,
+  name: 'Test',
+  settings: defaultSettings(),
+  files,
+  screens: [],
+});
+
+function setup(
+  files: Project['files'] = [],
+  limits?: Parameters<typeof createEditorStore>[1],
+): EditorStore {
+  const store = createEditorStore(project(files), limits);
+  render(
+    <EditorStoreProvider store={store}>
+      <UploadDialog onClose={() => undefined} />
+    </EditorStoreProvider>,
+  );
+  return store;
+}
+
+function folderFile(relativePath: string, body: string): File {
+  const file = new File([body], relativePath.slice(relativePath.lastIndexOf('/') + 1));
+  Object.defineProperty(file, 'webkitRelativePath', { value: relativePath });
+  return file;
+}
+
+const choose = (label: string, files: File[]) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { files } });
+
+const paths = (store: EditorStore) => store.getState().project.files.map((f) => f.path);
+
+describe('target folder', () => {
+  test('defaults to the components folder', () => {
+    setup();
+    expect((screen.getByLabelText('Target folder') as HTMLInputElement).value).toBe(
+      'src/components',
+    );
+  });
+
+  test('a folder upload goes into the folder typed', async () => {
+    const store = setup();
+    fireEvent.change(screen.getByLabelText('Target folder'), { target: { value: 'src' } });
+    choose('Upload a folder', [
+      folderFile('kit/index.css', 'body{}'),
+      folderFile('kit/lib/util.ts', 'export {}'),
+      folderFile('kit/README.md', '#'),
+    ]);
+    await screen.findByRole('status');
+    expect(paths(store)).toEqual(['src/index.css', 'src/lib/util.ts']);
+    const skipped = within(screen.getByRole('list', { name: 'Skipped files' }));
+    expect(skipped.getByText(/kit\/README\.md/)).toBeTruthy();
+  });
+
+  test('picked files land straight in the default folder', async () => {
+    const store = setup();
+    choose('Upload files', [new File(['export const A = 1;'], 'A.tsx')]);
+    await screen.findByRole('status');
+    expect(paths(store)).toEqual(['src/components/A.tsx']);
+  });
+
+  test('an invalid target adds nothing', async () => {
+    const store = setup();
+    fireEvent.change(screen.getByLabelText('Target folder'), { target: { value: '../x' } });
+    choose('Upload files', [new File(['x'], 'A.tsx')]);
+    await screen.findByRole('alert');
+    expect(paths(store)).toEqual([]);
+  });
+});
+
+describe('limits', () => {
+  test('a refused upload names the file and adds nothing', async () => {
+    const store = setup([], { limits: { maxNodes: 100, maxDepth: 10, maxFileBytes: 10 } });
+    choose('Upload files', [new File(['ok'], 'Small.tsx'), new File(['x'.repeat(11)], 'Big.tsx')]);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('src/components/Big.tsx');
+    expect(alert.textContent).toContain('Nothing was added');
+    expect(paths(store)).toEqual([]);
+  });
+});
+
+describe('replacing', () => {
+  test('a file at a taken path replaces it', async () => {
+    const store = setup([{ kind: 'source', path: 'src/components/A.tsx', content: 'old' }]);
+    choose('Upload files', [new File(['new'], 'A.tsx')]);
+    await waitFor(() => {
+      expect(store.getState().project.files).toEqual([
+        { kind: 'source', path: 'src/components/A.tsx', content: 'new' },
+      ]);
+    });
+  });
+});
+
+describe('pasted source', () => {
+  test('asks for a full path prefilled with Untitled.tsx', () => {
+    setup();
+    expect((screen.getByLabelText('Path for pasted source') as HTMLInputElement).value).toBe(
+      'src/components/Untitled.tsx',
+    );
+  });
+
+  test('adds the source at the path typed', () => {
+    const store = setup();
+    fireEvent.change(screen.getByLabelText('Path for pasted source'), {
+      target: { value: 'src/ui/Card.tsx' },
+    });
+    fireEvent.change(screen.getByLabelText('Pasted source'), {
+      target: { value: 'export const Card = () => null;' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add pasted file' }));
+    expect(store.getState().project.files).toEqual([
+      { kind: 'source', path: 'src/ui/Card.tsx', content: 'export const Card = () => null;' },
+    ]);
+  });
+
+  test('a path that is not valid adds nothing', () => {
+    const store = setup();
+    fireEvent.change(screen.getByLabelText('Path for pasted source'), {
+      target: { value: '/etc/a.tsx' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add pasted file' }));
+    expect(screen.getByRole('alert').textContent).toContain('/etc/a.tsx');
+    expect(paths(store)).toEqual([]);
+  });
+});

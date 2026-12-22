@@ -1,0 +1,224 @@
+import {
+  LIMITS,
+  appPathSchema,
+  checkLimits,
+  uploadPaths,
+  type AppPath,
+  type Limits,
+  type Project,
+  type ProjectFile,
+  type SkipReason,
+} from '@screen-compiler/shared';
+
+/** One file the owner chose, read lazily so a refused upload never loads what it won't use. */
+export interface UploadInput {
+  name: string;
+  /** "components/forms/Input.tsx" for a folder upload; absent for a picked file. */
+  relativePath?: string;
+  /** Bytes, when known, so an oversized file is refused before it is read. */
+  size?: number;
+  readBytes: () => Promise<Uint8Array>;
+}
+
+export interface SkippedFile {
+  /** What the owner picked: the folder-relative path, or the file's name. */
+  name: string;
+  reason: SkipReason;
+}
+
+export interface PreparedUpload {
+  /** What would be added, each with its app path. */
+  files: ProjectFile[];
+  skipped: SkippedFile[];
+  /** Why this upload can't go ahead. Empty when it can. */
+  refused: string[];
+}
+
+const ASSET_TYPES: Record<string, string> = {
+  svg: 'image/svg+xml',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  woff2: 'font/woff2',
+  woff: 'font/woff',
+  ttf: 'font/ttf',
+  otf: 'font/otf',
+};
+
+const PASTE_EXTENSIONS = new Set(['ts', 'tsx', 'css']);
+
+export const SKIP_MESSAGES: Record<SkipReason, string> = {
+  EXTENSION: 'not a source, CSS, image or font file',
+  TEST_OR_STORY: 'a test, spec or stories file',
+  IGNORED_FOLDER: 'inside node_modules or __tests__',
+  BAD_PATH: "its path isn't a valid app path",
+};
+
+function extensionOf(path: string): string {
+  const name = path.slice(path.lastIndexOf('/') + 1);
+  const dot = name.lastIndexOf('.');
+  return dot > 0 ? name.slice(dot + 1).toLowerCase() : '';
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+async function toProjectFile(path: AppPath, input: UploadInput): Promise<ProjectFile> {
+  const bytes = await input.readBytes();
+  const extension = extensionOf(path);
+  const mime = ASSET_TYPES[extension];
+  if (mime !== undefined) {
+    return { kind: 'asset', path, dataUrl: `data:${mime};base64,${toBase64(bytes)}` };
+  }
+  const content = new TextDecoder().decode(bytes);
+  return { kind: extension === 'css' ? 'css' : 'source', path, content };
+}
+
+/** Why one file is too big to even read, or null. */
+function tooBig(input: UploadInput, path: AppPath, limits: Limits): string | null {
+  if (input.size === undefined) return null;
+  const isAsset = ASSET_TYPES[extensionOf(path)] !== undefined;
+  // A data URL is a third larger than the bytes it holds.
+  const stored = isAsset ? Math.ceil(input.size / 3) * 4 : input.size;
+  const limit = isAsset ? limits.maxProjectBytes : limits.maxFileBytes;
+  if (stored <= limit) return null;
+  return `${path} is ${formatSize(input.size)}; ${
+    isAsset ? 'a project' : 'a text file'
+  } can hold at most ${formatSize(limit)} for it.`;
+}
+
+function formatSize(bytes: number): string {
+  return bytes >= 1024 * 1024
+    ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+    : `${Math.ceil(bytes / 1024)} KB`;
+}
+
+/**
+ * Gives each chosen file its app path, drops what isn't wanted (and says why), and reads the
+ * rest: text as text, images and fonts as data URLs. If two files get the same path, the later
+ * one wins.
+ */
+export async function prepareUpload(
+  inputs: UploadInput[],
+  targetDir: AppPath,
+  limits: Limits = LIMITS,
+): Promise<PreparedUpload> {
+  const { accepted, skipped } = uploadPaths(
+    targetDir,
+    inputs.map(({ name, relativePath }) => ({ name, relativePath })),
+  );
+
+  const refused: string[] = [];
+  const byPath = new Map<AppPath, ProjectFile>();
+  for (const { index, path } of accepted) {
+    const input = inputs[index]!;
+    const problem = tooBig(input, path, limits);
+    if (problem !== null) {
+      refused.push(problem);
+      continue;
+    }
+    byPath.set(path, await toProjectFile(path, input));
+  }
+
+  return {
+    files: [...byPath.values()],
+    skipped: skipped.map(({ index, reason }) => {
+      const input = inputs[index]!;
+      return { name: input.relativePath || input.name, reason };
+    }),
+    refused,
+  };
+}
+
+/** The path a pasted file starts with. */
+export function defaultPastePath(componentsDir: AppPath): AppPath {
+  return `${componentsDir.replace(/\/+$/, '')}/Untitled.tsx`;
+}
+
+/** A target folder as typed: trimmed, without a trailing slash, and a valid app path. */
+export function parseTargetDir(
+  text: string,
+): { ok: true; dir: AppPath } | { ok: false; error: string } {
+  const dir = text.trim().replace(/\/+$/, '');
+  if (!appPathSchema.safeParse(dir).success) {
+    return {
+      ok: false,
+      error: 'The target folder must be a relative path such as src/components.',
+    };
+  }
+  return { ok: true, dir };
+}
+
+/** A pasted file at the full path the owner typed. */
+export function pastedFile(
+  path: string,
+  content: string,
+): { ok: true; file: ProjectFile } | { ok: false; error: string } {
+  const trimmed = path.trim();
+  if (!appPathSchema.safeParse(trimmed).success) {
+    return { ok: false, error: `"${trimmed}" isn't a valid app path.` };
+  }
+  if (!PASTE_EXTENSIONS.has(extensionOf(trimmed))) {
+    return { ok: false, error: 'Pasted source must be a .ts, .tsx or .css file.' };
+  }
+  // Same rules as an upload. The first segment stands in for the folder that gets dropped.
+  const base = trimmed.slice(trimmed.lastIndexOf('/') + 1);
+  const { accepted, skipped } = uploadPaths('', [
+    { name: base, relativePath: `pasted/${trimmed}` },
+  ]);
+  const skip = skipped[0];
+  if (skip !== undefined)
+    return { ok: false, error: `${trimmed} is ${SKIP_MESSAGES[skip.reason]}.` };
+  const path0 = accepted[0]!.path;
+  return {
+    ok: true,
+    file: { kind: extensionOf(path0) === 'css' ? 'css' : 'source', path: path0, content },
+  };
+}
+
+/** The project with `files` added; one at an app path that's taken replaces what was there. */
+export function withFiles(project: Project, files: ProjectFile[]): Project {
+  const incoming = new Map(files.map((file) => [file.path, file]));
+  const replaced = project.files.map((file) => incoming.get(file.path) ?? file);
+  const existing = new Set(project.files.map((file) => file.path));
+  return {
+    ...project,
+    files: [...replaced, ...[...incoming.values()].filter((file) => !existing.has(file.path))],
+  };
+}
+
+/**
+ * Everything wrong with the project as it would be after the upload, one message each. Empty
+ * when the upload fits. A file-level problem names the file; a project-level one says the
+ * upload is what would break the limit.
+ */
+export function checkUpload(
+  project: Project,
+  files: ProjectFile[],
+  limits: Limits = LIMITS,
+): string[] {
+  const uploaded = new Set(files.map((file) => file.path));
+  return checkLimits(withFiles(project, files), limits).map((problem) =>
+    problem.target !== undefined && uploaded.has(problem.target)
+      ? problem.message
+      : `This upload would break a limit: ${problem.message}`,
+  );
+}
+
+/** A file from a file input or a drop, as an upload input. */
+export function fromBrowserFile(file: File): UploadInput {
+  return {
+    name: file.name,
+    relativePath: file.webkitRelativePath === '' ? undefined : file.webkitRelativePath,
+    size: file.size,
+    readBytes: async () => new Uint8Array(await file.arrayBuffer()),
+  };
+}

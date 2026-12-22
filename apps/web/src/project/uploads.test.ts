@@ -1,0 +1,240 @@
+import { describe, expect, test } from 'vitest';
+import {
+  LIMITS,
+  PROJECT_FORMAT,
+  PROJECT_VERSION,
+  defaultSettings,
+  type Limits,
+  type Project,
+} from '@screen-compiler/shared';
+import {
+  checkUpload,
+  defaultPastePath,
+  parseTargetDir,
+  pastedFile,
+  prepareUpload,
+  withFiles,
+  type UploadInput,
+} from './uploads.ts';
+
+const input = (
+  name: string,
+  body: string | number[] = '',
+  extra: Partial<UploadInput> = {},
+): UploadInput => ({
+  name: name.slice(name.lastIndexOf('/') + 1),
+  readBytes: () =>
+    Promise.resolve(
+      typeof body === 'string' ? new TextEncoder().encode(body) : Uint8Array.from(body),
+    ),
+  ...extra,
+});
+
+const folderFile = (relativePath: string, body = ''): UploadInput =>
+  input(relativePath, body, { relativePath });
+
+const project = (files: Project['files'] = []): Project => ({
+  format: PROJECT_FORMAT,
+  version: PROJECT_VERSION,
+  name: 'Test',
+  settings: defaultSettings(),
+  files,
+  screens: [],
+});
+
+const limits = (over: Partial<Limits>): Limits => ({ ...LIMITS, ...over });
+
+describe('prepareUpload', () => {
+  test('a folder upload drops the folder name and keeps the rest', async () => {
+    const result = await prepareUpload(
+      [
+        folderFile('components/Button.tsx', 'export const Button = 1;'),
+        folderFile('components/forms/Input.tsx', 'export const Input = 1;'),
+      ],
+      'src/components',
+    );
+    expect(result.files.map((f) => f.path)).toEqual([
+      'src/components/Button.tsx',
+      'src/components/forms/Input.tsx',
+    ]);
+    expect(result.skipped).toEqual([]);
+    expect(result.refused).toEqual([]);
+  });
+
+  test('picked files go straight into the target folder', async () => {
+    const result = await prepareUpload(
+      [input('index.css', 'body{}'), input('helpers.ts', 'x')],
+      'src',
+    );
+    expect(result.files).toEqual([
+      { kind: 'css', path: 'src/index.css', content: 'body{}' },
+      { kind: 'source', path: 'src/helpers.ts', content: 'x' },
+    ]);
+  });
+
+  test('reads text as text, and images and fonts as data URLs', async () => {
+    const result = await prepareUpload(
+      [input('logo.png', [1, 2, 3]), input('Inter.woff2', [255, 0]), input('icon.svg', '<svg/>')],
+      'src/assets',
+    );
+    expect(result.files).toEqual([
+      { kind: 'asset', path: 'src/assets/logo.png', dataUrl: 'data:image/png;base64,AQID' },
+      { kind: 'asset', path: 'src/assets/Inter.woff2', dataUrl: 'data:font/woff2;base64,/wA=' },
+      {
+        kind: 'asset',
+        path: 'src/assets/icon.svg',
+        dataUrl: `data:image/svg+xml;base64,${btoa('<svg/>')}`,
+      },
+    ]);
+  });
+
+  test('lists what it skipped and why', async () => {
+    const result = await prepareUpload(
+      [
+        folderFile('kit/Button.tsx', 'a'),
+        folderFile('kit/notes.md'),
+        folderFile('kit/Button.test.tsx'),
+        folderFile('kit/Button.stories.tsx'),
+        folderFile('kit/node_modules/x/index.ts'),
+        folderFile('kit/__tests__/a.ts'),
+      ],
+      'src',
+    );
+    expect(result.files.map((f) => f.path)).toEqual(['src/Button.tsx']);
+    expect(result.skipped).toEqual([
+      { name: 'kit/notes.md', reason: 'EXTENSION' },
+      { name: 'kit/Button.test.tsx', reason: 'TEST_OR_STORY' },
+      { name: 'kit/Button.stories.tsx', reason: 'TEST_OR_STORY' },
+      { name: 'kit/node_modules/x/index.ts', reason: 'IGNORED_FOLDER' },
+      { name: 'kit/__tests__/a.ts', reason: 'IGNORED_FOLDER' },
+    ]);
+  });
+
+  test('refuses a file that is too big before reading it', async () => {
+    let read = false;
+    const big = input('Huge.tsx', '', {
+      size: 600 * 1024,
+      readBytes: () => {
+        read = true;
+        return Promise.resolve(new Uint8Array());
+      },
+    });
+    const result = await prepareUpload([big], 'src');
+    expect(read).toBe(false);
+    expect(result.refused).toHaveLength(1);
+    expect(result.refused[0]).toContain('src/Huge.tsx');
+  });
+
+  test('a later file at the same path wins', async () => {
+    const result = await prepareUpload([input('a.ts', '1'), input('a.ts', '2')], 'src');
+    expect(result.files).toEqual([{ kind: 'source', path: 'src/a.ts', content: '2' }]);
+  });
+});
+
+describe('pasted source', () => {
+  test('is prefilled with <components folder>/Untitled.tsx', () => {
+    expect(defaultPastePath('src/components')).toBe('src/components/Untitled.tsx');
+    expect(defaultPastePath('src/ui/')).toBe('src/ui/Untitled.tsx');
+  });
+
+  test('becomes a file at the full path typed', () => {
+    expect(pastedFile(' src/components/Card.tsx ', 'export {}')).toEqual({
+      ok: true,
+      file: { kind: 'source', path: 'src/components/Card.tsx', content: 'export {}' },
+    });
+    expect(pastedFile('src/theme.css', 'a{}')).toEqual({
+      ok: true,
+      file: { kind: 'css', path: 'src/theme.css', content: 'a{}' },
+    });
+  });
+
+  test.each(['', '/abs/a.tsx', 'src/../a.tsx', 'src//a.tsx', 'src\\a.tsx'])(
+    'refuses the invalid path %j',
+    (path) => {
+      expect(pastedFile(path, 'x').ok).toBe(false);
+    },
+  );
+
+  test.each(['src/a.png', 'src/a', 'src/a.test.tsx', 'src/node_modules/a.ts'])(
+    'refuses %s with a reason',
+    (path) => {
+      const result = pastedFile(path, 'x');
+      expect(result.ok).toBe(false);
+    },
+  );
+});
+
+describe('parseTargetDir', () => {
+  test('trims and drops a trailing slash', () => {
+    expect(parseTargetDir(' src/lib/ ')).toEqual({ ok: true, dir: 'src/lib' });
+  });
+  test.each(['', '  ', '/src', 'a/../b', '/'])('refuses %j', (text) => {
+    expect(parseTargetDir(text).ok).toBe(false);
+  });
+});
+
+describe('checkUpload', () => {
+  const css = (path: string, content = ''): Project['files'][number] => ({
+    kind: 'css',
+    path,
+    content,
+  });
+
+  test('is empty when the project would stay within the limits', () => {
+    expect(checkUpload(project(), [css('a.css')])).toEqual([]);
+  });
+
+  test('names a file that is too big and the reason', () => {
+    const problems = checkUpload(
+      project(),
+      [css('src/big.css', 'x'.repeat(11))],
+      limits({ maxFileBytes: 10 }),
+    );
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('src/big.css');
+    expect(problems[0]).toContain('at most');
+  });
+
+  test('counts the files already in the project', () => {
+    const existing = [css('a.css'), css('b.css')];
+    const problems = checkUpload(project(existing), [css('c.css')], limits({ maxTextFiles: 2 }));
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('3');
+  });
+
+  test('a replaced file is not counted twice', () => {
+    const existing = [css('a.css'), css('b.css')];
+    expect(
+      checkUpload(project(existing), [css('b.css', 'x')], limits({ maxTextFiles: 2 })),
+    ).toEqual([]);
+  });
+
+  test('refuses an upload that takes the project past its size', () => {
+    const problems = checkUpload(
+      project(),
+      [css('a.css', 'x'.repeat(200))],
+      limits({ maxProjectBytes: 100 }),
+    );
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('limit');
+  });
+});
+
+describe('withFiles', () => {
+  test('replaces a file at a taken path and adds the rest', () => {
+    const before = project([
+      { kind: 'css', path: 'a.css', content: 'old' },
+      { kind: 'css', path: 'b.css', content: 'b' },
+    ]);
+    const after = withFiles(before, [
+      { kind: 'css', path: 'a.css', content: 'new' },
+      { kind: 'css', path: 'c.css', content: 'c' },
+    ]);
+    expect(after.files).toEqual([
+      { kind: 'css', path: 'a.css', content: 'new' },
+      { kind: 'css', path: 'b.css', content: 'b' },
+      { kind: 'css', path: 'c.css', content: 'c' },
+    ]);
+    expect(before.files).toHaveLength(2);
+  });
+});

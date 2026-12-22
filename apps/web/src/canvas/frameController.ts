@@ -50,7 +50,9 @@ export interface FrameController {
 interface Frame {
   element: HTMLIFrameElement;
   loadEvents: number;
-  /** The frame said it's ready, so `load` was posted. */
+  /** The frame said it's ready. */
+  readySeen: boolean;
+  /** `load` was posted: the frame is ready and its first load event has fired. */
   loaded: boolean;
 }
 
@@ -88,7 +90,7 @@ export function createFrameController(options: FrameControllerOptions): FrameCon
   function create(reason: 'analysis' | 'reset'): void {
     removeFrame();
     const element = container.ownerDocument.createElement('iframe');
-    const created: Frame = { element, loadEvents: 0, loaded: false };
+    const created: Frame = { element, loadEvents: 0, readySeen: false, loaded: false };
     element.setAttribute('sandbox', 'allow-scripts'); // never allow-same-origin
     element.setAttribute('title', 'Screen preview');
     element.style.border = '0';
@@ -99,7 +101,9 @@ export function createFrameController(options: FrameControllerOptions): FrameCon
       if (created.loadEvents > 1) {
         if (replaced) stop();
         else reset();
+        return;
       }
+      maybeStart(created);
     });
     element.setAttribute('src', PREVIEW_URL);
     frame = created;
@@ -133,6 +137,16 @@ export function createFrameController(options: FrameControllerOptions): FrameCon
     });
   }
 
+  // Nothing is posted until the page's own load event has fired as well as its `ready`. The
+  // page can say `ready` while it is still loading, and if the owner's code navigates before that
+  // first load event, the frame fires only one load and the navigation would go unnoticed.
+  function maybeStart(target: Frame): void {
+    if (target.loadEvents !== 1 || !target.readySeen || target.loaded || payload === null) return;
+    target.loaded = true;
+    post(target, { type: 'load', protocol: PREVIEW_PROTOCOL, ...payload });
+    postRender(target);
+  }
+
   function onMessage(event: MessageEvent): void {
     const current = frame;
     if (current === null) return;
@@ -143,10 +157,8 @@ export function createFrameController(options: FrameControllerOptions): FrameCon
 
     switch (message.type) {
       case 'ready':
-        if (current.loaded || payload === null) return;
-        current.loaded = true;
-        post(current, { type: 'load', protocol: PREVIEW_PROTOCOL, ...payload });
-        postRender(current);
+        current.readySeen = true;
+        maybeStart(current);
         return;
       case 'rendered':
         options.onRendered?.(message);

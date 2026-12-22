@@ -72,6 +72,12 @@ function posts(frame: HTMLIFrameElement) {
   return spy;
 }
 
+/** A page that has finished loading and says it's ready, in the order Chromium delivers them. */
+function start(frame: HTMLIFrameElement) {
+  frame.dispatchEvent(new Event('load'));
+  say(frame, ready);
+}
+
 function sentTypes(frame: HTMLIFrameElement): string[] {
   return posts(frame).mock.calls.map((c) => (c[0] as { type: string }).type);
 }
@@ -146,7 +152,7 @@ describe('load and render', () => {
     controller.load(payload);
     const frame = current();
     expect(sentTypes(frame)).toEqual([]);
-    say(frame, ready);
+    start(frame);
     expect(posts(frame)).toHaveBeenCalledTimes(1);
     expect(posts(frame)).toHaveBeenCalledWith(
       { type: 'load', protocol: PREVIEW_PROTOCOL, ...payload },
@@ -158,8 +164,8 @@ describe('load and render', () => {
     setup();
     controller.load(payload);
     const frame = current();
-    say(frame, ready);
-    say(frame, ready);
+    start(frame);
+    start(frame);
     expect(sentTypes(frame)).toEqual(['load']);
   });
 
@@ -169,7 +175,7 @@ describe('load and render', () => {
     const frame = current();
     controller.render(screen('One'), 'edit');
     controller.render(screen('Two'), 'clean');
-    say(frame, ready);
+    start(frame);
     expect(sentTypes(frame)).toEqual(['load', 'render']);
     expect(posts(frame).mock.calls[1]?.[0]).toMatchObject({
       type: 'render',
@@ -182,7 +188,7 @@ describe('load and render', () => {
     setup();
     controller.load(payload);
     const frame = current();
-    say(frame, ready);
+    start(frame);
     controller.render(screen('One'), 'edit');
     controller.render(screen('Two'), 'edit');
     controller.render(screen('Three'), 'edit');
@@ -198,11 +204,11 @@ describe('load and render', () => {
   test('keeps the revision rising across frames', () => {
     setup();
     controller.load(payload);
-    say(current(), ready);
+    start(current());
     controller.render(screen(), 'edit');
     const first = (posts(current()).mock.calls.at(-1)?.[0] as { revision: number }).revision;
     controller.load(payload);
-    say(current(), ready);
+    start(current());
     const second = (posts(current()).mock.calls.at(-1)?.[0] as { revision: number }).revision;
     expect(second).toBeGreaterThan(first);
   });
@@ -320,6 +326,34 @@ describe('a frame that navigates itself', () => {
     expect(second.getAttribute('sandbox')).toBe('allow-scripts');
   });
 
+  test('waits for the first load event when ready arrives before it', () => {
+    const onReset = vi.fn();
+    setup({ onReset });
+    controller.load(payload);
+    controller.render(screen('Latest'), 'edit');
+    const first = current();
+    say(first, ready); // the page said ready while it was still loading
+    expect(sentTypes(first)).toEqual([]);
+    first.dispatchEvent(new Event('load')); // the page finished loading
+    expect(sentTypes(first)).toEqual(['load', 'render']);
+    first.dispatchEvent(new Event('load')); // it navigated
+    expect(onReset).toHaveBeenCalledWith(RESET_MESSAGE);
+    expect(first.isConnected).toBe(false);
+  });
+
+  test('posts nothing when it navigated before its first load event was heard', () => {
+    const onReset = vi.fn();
+    setup({ onReset });
+    controller.load(payload);
+    controller.render(screen(), 'edit');
+    const first = current();
+    say(first, ready);
+    first.dispatchEvent(new Event('load'));
+    first.dispatchEvent(new Event('load'));
+    expect(sentTypes(first)).toEqual(['load', 'render']);
+    expect(onReset).toHaveBeenCalledTimes(1);
+  });
+
   test('stops getting messages, and ignores what it says', () => {
     const onRendered = vi.fn();
     setup({ onRendered });
@@ -349,7 +383,7 @@ describe('a frame that navigates itself', () => {
     say(first, ready);
     first.dispatchEvent(new Event('load'));
     const second = current();
-    say(second, ready);
+    start(second);
     expect(posts(second).mock.calls.map((c) => (c[0] as { type: string }).type)).toEqual([
       'load',
       'render',
@@ -368,8 +402,7 @@ describe('a frame that navigates itself', () => {
     say(first, ready);
     first.dispatchEvent(new Event('load')); // navigated: replaced
     const second = current();
-    second.dispatchEvent(new Event('load'));
-    say(second, ready);
+    start(second);
     expect(sentTypes(second)).toEqual(['load', 'render']);
     second.dispatchEvent(new Event('load')); // navigated again, with nothing edited
     expect(frames()).toHaveLength(0);
@@ -408,7 +441,7 @@ describe('a frame that navigates itself', () => {
     controller.clearScreen();
     controller.load(payload);
     const frame = current();
-    say(frame, ready);
+    start(frame);
     expect(sentTypes(frame)).toEqual(['load']);
   });
 
@@ -435,7 +468,7 @@ describe('renders', () => {
     const frame = current();
     controller.render(screen(), 'edit');
     expect(onRender).not.toHaveBeenCalled(); // not ready yet
-    say(frame, ready);
+    start(frame);
     controller.render(screen('Two'), 'edit');
     expect(onRender).toHaveBeenCalledTimes(2);
     const revisions = onRender.mock.calls.map((c) => c[0] as number) as [number, number];

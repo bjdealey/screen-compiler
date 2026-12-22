@@ -105,6 +105,7 @@ describe('PreviewFrame', () => {
     const post = vi
       .spyOn(target.contentWindow as Window, 'postMessage')
       .mockImplementation(() => {});
+    target.dispatchEvent(new Event('load'));
     tell(target, { type: 'ready', protocol: 1 });
     const types = () => post.mock.calls.map((c) => (c[0] as { type: string }).type);
     expect(types()).toEqual(['load', 'render']);
@@ -134,6 +135,7 @@ describe('PreviewFrame', () => {
     act(() => store.setAnalysis(analysis()));
     const target = frame();
     vi.spyOn(target.contentWindow as Window, 'postMessage').mockImplementation(() => {});
+    target.dispatchEvent(new Event('load'));
     tell(target, { type: 'ready', protocol: 1 });
     tell(target, { type: 'renderError', protocol: 1, nodeId: 'n1', message: 'boom' });
     expect(screen.getByText('boom')).toBeTruthy();
@@ -159,6 +161,7 @@ describe('PreviewFrame', () => {
     const post = vi
       .spyOn(target.contentWindow as Window, 'postMessage')
       .mockImplementation(() => {});
+    target.dispatchEvent(new Event('load'));
     tell(target, { type: 'ready', protocol: 1 });
     expect(post.mock.calls.map((c) => (c[0] as { type: string }).type)).toEqual(['load']);
   });

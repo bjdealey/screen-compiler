@@ -34,13 +34,22 @@ export function UploadDialog({ id: dialogId, onClose }: { id?: string; onClose: 
   const [pastePath, setPastePath] = useState(() => defaultPastePath(componentsDir));
   const [pasteText, setPasteText] = useState('');
   const [outcome, setOutcome] = useState<Outcome | null>(null);
-  const [busy, setBusy] = useState(false);
+  // A ref, not state: the file inputs stay enabled (disabling the focused one drops focus to
+  // <body>), so a second pick while one upload runs is ignored here instead.
+  const busy = useRef(false);
   const targetRef = useRef<HTMLInputElement>(null);
+  const resultRef = useRef<HTMLDivElement>(null);
 
   // Keyboard users land inside the dialog when it opens.
   useEffect(() => {
     targetRef.current?.focus();
   }, []);
+
+  // Each new result takes focus, so keyboard and screen-reader users land on what happened and
+  // Escape still closes the dialog from there.
+  useEffect(() => {
+    if (outcome !== null) resultRef.current?.focus();
+  }, [outcome]);
 
   const closeOnEscape = (event: KeyboardEvent) => {
     if (event.key === 'Escape') {
@@ -53,11 +62,11 @@ export function UploadDialog({ id: dialogId, onClose }: { id?: string; onClose: 
     const input = event.target;
     const chosen = Array.from(input.files ?? []);
     input.value = '';
-    if (chosen.length === 0) return;
+    if (chosen.length === 0 || busy.current) return;
     const target = parseTargetDir(targetDir);
     if (!target.ok) return setOutcome({ added: [], skipped: [], errors: [target.error] });
 
-    setBusy(true);
+    busy.current = true;
     try {
       const prepared = await prepareUpload(chosen.map(fromBrowserFile), target.dir);
       if (prepared.refused.length > 0) {
@@ -76,7 +85,7 @@ export function UploadDialog({ id: dialogId, onClose }: { id?: string; onClose: 
         errors: ["A file couldn't be read, so nothing was added."],
       });
     } finally {
-      setBusy(false);
+      busy.current = false;
     }
   };
 
@@ -116,13 +125,12 @@ export function UploadDialog({ id: dialogId, onClose }: { id?: string; onClose: 
           type="file"
           // webkitdirectory isn't in React's types; the browser reads it as a plain attribute.
           {...{ webkitdirectory: '' }}
-          disabled={busy}
           onChange={(event) => void upload(event)}
         />
       </label>
       <label>
         Upload files
-        <input type="file" multiple disabled={busy} onChange={(event) => void upload(event)} />
+        <input type="file" multiple onChange={(event) => void upload(event)} />
       </label>
 
       <form onSubmit={addPasted}>
@@ -144,33 +152,36 @@ export function UploadDialog({ id: dialogId, onClose }: { id?: string; onClose: 
         <button type="submit">Add pasted file</button>
       </form>
 
-      {outcome !== null && outcome.errors.length > 0 ? (
-        <div role="alert">
-          <p>Nothing was added.</p>
-          <ul>
-            {outcome.errors.map((error, i) => (
-              <li key={i}>{error}</li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-      {outcome !== null && outcome.errors.length === 0 ? (
+      <div ref={resultRef} tabIndex={-1} aria-label="Upload result" className="upload-result">
+        {/* Always mounted, so a change of text is announced. */}
         <p role="status">
-          Added {outcome.added.length} {outcome.added.length === 1 ? 'file' : 'files'}.
+          {outcome !== null && outcome.errors.length === 0
+            ? `Added ${outcome.added.length} ${outcome.added.length === 1 ? 'file' : 'files'}.`
+            : ''}
         </p>
-      ) : null}
-      {outcome !== null && outcome.skipped.length > 0 ? (
-        <div>
-          <p>Skipped {outcome.skipped.length}:</p>
-          <ul aria-label="Skipped files">
-            {outcome.skipped.map((file, i) => (
-              <li key={i}>
-                {file.name}: {SKIP_MESSAGES[file.reason]}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
+        {outcome !== null && outcome.errors.length > 0 ? (
+          <div role="alert">
+            <p>Nothing was added.</p>
+            <ul>
+              {outcome.errors.map((error, i) => (
+                <li key={i}>{error}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {outcome !== null && outcome.skipped.length > 0 ? (
+          <div>
+            <p>Skipped {outcome.skipped.length}:</p>
+            <ul aria-label="Skipped files">
+              {outcome.skipped.map((file, i) => (
+                <li key={i}>
+                  {file.name}: {SKIP_MESSAGES[file.reason]}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </div>
 
       <button type="button" onClick={onClose}>
         Close

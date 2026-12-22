@@ -152,6 +152,47 @@ describe('keyboard', () => {
   });
 });
 
+describe('focus after an upload', () => {
+  test('moves into the dialog on the result, and Escape still closes it', async () => {
+    const store = createEditorStore(project());
+    let closed = 0;
+    render(
+      <EditorStoreProvider store={store}>
+        <UploadDialog onClose={() => (closed += 1)} />
+      </EditorStoreProvider>,
+    );
+    const input = screen.getByLabelText('Upload files') as HTMLInputElement;
+    input.focus();
+    choose('Upload files', [new File(['x'], 'A.tsx')]);
+    await screen.findByText('Added 1 file.');
+    expect(input.disabled).toBe(false);
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).toBe(screen.getByLabelText('Upload result'));
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
+    expect(closed).toBe(1);
+  });
+
+  test('a refused upload also moves focus to the result', async () => {
+    setup();
+    choose('Upload files', [new File(['x'], 'A.tsx')]);
+    await screen.findByText('Added 1 file.');
+    fireEvent.change(screen.getByLabelText('Target folder'), { target: { value: '../x' } });
+    choose('Upload files', [new File(['x'], 'B.tsx')]);
+    await screen.findByRole('alert');
+    expect(document.activeElement).toBe(screen.getByLabelText('Upload result'));
+  });
+
+  test('the status paragraph stays mounted between results', async () => {
+    setup();
+    const status = screen.getByRole('status');
+    expect(status.textContent).toBe('');
+    choose('Upload files', [new File(['x'], 'A.tsx')]);
+    await screen.findByText('Added 1 file.');
+    expect(screen.getByRole('status')).toBe(status);
+  });
+});
+
 describe('replacing', () => {
   test('a file at a taken path replaces it', async () => {
     const store = setup([{ kind: 'source', path: 'src/components/A.tsx', content: 'old' }]);

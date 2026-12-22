@@ -2,7 +2,7 @@
 import type { CompiledModule, CompiledStyle } from '@screen-compiler/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMessageHandler, type LoadMessage } from './loader.ts';
-import { createStyleStarter, resolveUrls } from './styles.ts';
+import { createStyleStarter, resolveUrls, stripUnsupportedTailwind } from './styles.ts';
 
 const style = (path: string, css: string, extra: Partial<CompiledStyle> = {}): CompiledStyle => ({
   path,
@@ -209,13 +209,91 @@ describe('Tailwind', () => {
     expect(applied().every((s) => !s.tailwind)).toBe(true);
   });
 
-  it('never loads the runtime when no style uses it', () => {
+  it('loads the runtime once when tailwind is on, even if no style is marked', () => {
     const loadTailwind = vi.fn(() => Promise.resolve());
     const start = createStyleStarter(document, { loadTailwind });
     start(
       loadMessage({ tailwind: true, styles: [style('a.css', 'a{}')], globalStyles: ['a.css'] }),
     );
-    expect(loadTailwind).not.toHaveBeenCalled();
+    expect(loadTailwind).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops the at-rules the browser build rejects, and reports the file', () => {
+    const onStyleError = vi.fn();
+    const start = createStyleStarter(document, {
+      loadTailwind: () => Promise.resolve(),
+      onStyleError,
+    });
+    const css = [
+      '@import "tailwindcss";',
+      '@import "tw-animate-css";',
+      "@plugin '@tailwindcss/typography';",
+      '@config "./tailwind.config.js";',
+      '@theme { --color-brand: red; }',
+    ].join('\n');
+    start(
+      loadMessage({
+        tailwind: true,
+        styles: [style('app.css', css, { tailwind: true })],
+        globalStyles: ['app.css'],
+      }),
+    );
+    const [only] = applied();
+    expect(only?.tailwind).toBe(true);
+    expect(only?.css).toContain('@import "tailwindcss";');
+    expect(only?.css).toContain('@theme { --color-brand: red; }');
+    expect(only?.css).not.toContain('tw-animate-css');
+    expect(only?.css).not.toContain('@plugin');
+    expect(only?.css).not.toContain('@config');
+    expect(onStyleError).toHaveBeenCalledTimes(1);
+    expect(onStyleError.mock.calls[0]?.[0]).toBe('app.css');
+    expect(onStyleError.mock.calls[0]?.[1]).toContain('tw-animate-css');
+  });
+
+  it('keeps the imports the browser build handles and reports nothing', () => {
+    const onStyleError = vi.fn();
+    const start = createStyleStarter(document, {
+      loadTailwind: () => Promise.resolve(),
+      onStyleError,
+    });
+    const css = [
+      '@import "tailwindcss/theme.css" layer(theme);',
+      "@import 'tailwindcss/preflight' layer(base);",
+      '@import "tailwindcss/utilities";',
+      '/* @import "x"; */ a { content: "@plugin x;" }',
+    ].join('\n');
+    start(
+      loadMessage({
+        tailwind: true,
+        styles: [style('app.css', css, { tailwind: true })],
+        globalStyles: ['app.css'],
+      }),
+    );
+    expect(applied()[0]?.css).toBe(css);
+    expect(onStyleError).not.toHaveBeenCalled();
+  });
+
+  it('drops an @plugin with a block and a lookalike tailwind import', () => {
+    const { css, removed } = stripUnsupportedTailwind(
+      '@plugin "x" { opt: 1; }\n@import "tailwindcss-extra";\n@import url(foo.css);\na{}',
+    );
+    expect(css).not.toContain('@');
+    expect(css).toContain('a{}');
+    expect(removed).toHaveLength(3);
+  });
+
+  it('does not report or strip css that is not tailwind', () => {
+    const onStyleError = vi.fn();
+    const start = createStyleStarter(document, { onStyleError });
+    start(
+      loadMessage({
+        tailwind: true,
+        styles: [style('a.css', '@import "x";')],
+        globalStyles: ['a.css'],
+      }),
+    );
+    expect(applied()[0]?.css).toBe('@import "x";');
+    expect(onStyleError).not.toHaveBeenCalled();
   });
 
   it('reports a runtime that fails to load', async () => {

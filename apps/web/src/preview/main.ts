@@ -47,6 +47,8 @@ if (typeof window !== 'undefined' && window.parent !== window) {
   const startStyles = createStyleStarter(document, {
     onTailwindError: (message) =>
       post({ type: 'loadError', protocol: PREVIEW_PROTOCOL, path: 'tailwindcss', message }),
+    onStyleError: (path, message) =>
+      post({ type: 'loadError', protocol: PREVIEW_PROTOCOL, path, message }),
   });
   startPreview(window, createMessageHandler({ post }, undefined, startStyles));
 }

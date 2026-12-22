@@ -14,12 +14,25 @@ export interface StyleOptions {
   loadTailwind?: () => Promise<unknown>;
   /** Called when the runtime fails to load. */
   onTailwindError?: (message: string) => void;
+  /** Called with a file's path when part of it can't run in the preview and was dropped. */
+  onStyleError?: (path: AppPath, message: string) => void;
 }
 
 const TAILWIND_TYPE = 'text/tailwindcss';
 
 // url( "x" ) | url( 'x' ) | url( x ): the reference is group 1, 2 or 3.
 const URL_FUNCTION = /url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)\s"']*))\s*\)/g;
+
+// What the browser build of Tailwind can't take, found outside comments and strings: an at-rule's
+// prelude (strings kept whole) up to its `;` or its flat `{ ... }` block. Comments and strings
+// match first so that an at-rule inside one is left alone.
+const SKIPPED = /\/\*[\s\S]*?\*\/|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/;
+const UNSUPPORTED_RULE = new RegExp(
+  `${SKIPPED.source}|@(import|plugin|config)\\b((?:"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|[^;{"'])*)(;|\\{[^}]*\\})`,
+  'g',
+);
+const FIRST_STRING = /^\s*(?:"([^"]*)"|'([^']*)')/;
+const BROWSER_IMPORT = /^tailwindcss(?:\/(?:preflight|theme|utilities)(?:\.css)?)?$/;
 
 const defaultLoadTailwind = (): Promise<unknown> => import('./tailwind.ts');
 
@@ -47,6 +60,29 @@ export function resolveUrls(style: CompiledStyle, assets: Record<AppPath, string
   });
 }
 
+/**
+ * The css of a Tailwind file without the at-rules the browser build rejects: every `@import`
+ * except `tailwindcss` and its preflight, theme and utilities entries, plus `@plugin` and
+ * `@config`. One of them fails the whole stylesheet, so they're dropped and named in `removed`.
+ */
+export function stripUnsupportedTailwind(css: string): { css: string; removed: string[] } {
+  const removed: string[] = [];
+  const stripped = css.replace(
+    UNSUPPORTED_RULE,
+    (whole, name: string | undefined, prelude: string | undefined) => {
+      if (name === undefined || prelude === undefined) return whole;
+      if (name === 'import') {
+        const match = FIRST_STRING.exec(prelude);
+        const target = match?.[1] ?? match?.[2];
+        if (target !== undefined && BROWSER_IMPORT.test(target)) return whole;
+      }
+      removed.push(`@${name}${prelude}`.replace(/\s+/g, ' ').trim());
+      return '';
+    },
+  );
+  return { css: stripped, removed };
+}
+
 /** The styles of the frame, in `doc`. */
 export function createStyleStarter(doc: Document, options: StyleOptions = {}): StyleStarter {
   const loadTailwind = options.loadTailwind ?? defaultLoadTailwind;
@@ -66,15 +102,21 @@ export function createStyleStarter(doc: Document, options: StyleOptions = {}): S
 
     const insert = (style: CompiledStyle): void => {
       const element = doc.createElement('style');
-      element.textContent = resolveUrls(style, message.assets);
+      let css = resolveUrls(style, message.assets);
       element.setAttribute('data-path', style.path);
       if (message.tailwind && style.tailwind) {
+        const { css: supported, removed } = stripUnsupportedTailwind(css);
+        css = supported;
         element.setAttribute('type', TAILWIND_TYPE);
-        doc.head.appendChild(element);
-        requestTailwind();
-      } else {
-        doc.head.appendChild(element);
+        if (removed.length > 0) {
+          options.onStyleError?.(
+            style.path,
+            `The preview can't load ${removed.join(', ')}, so it was left out`,
+          );
+        }
       }
+      element.textContent = css;
+      doc.head.appendChild(element);
     };
 
     // Marked before its imports, so an @import cycle ends.
@@ -88,6 +130,9 @@ export function createStyleStarter(doc: Document, options: StyleOptions = {}): S
     };
 
     for (const path of message.globalStyles) apply(path);
+    // With Tailwind on, the runtime loads even when no file is marked: it defaults to
+    // `@import "tailwindcss"` and picks up marked files inserted later.
+    if (message.tailwind) requestTailwind();
     return apply;
   };
 }

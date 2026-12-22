@@ -230,9 +230,21 @@ importers:
       '@sentry/node':
         specifier: ^11.27.0
         version: 11.28.0
+      '@types/react':
+        specifier: ^19.3.4
+        version: 19.3.4
       hono:
         specifier: ^5.0.2
         version: 5.0.3
+      lightningcss:
+        specifier: ^1.33.0
+        version: 1.33.0
+      prettier:
+        specifier: ^3.10.3
+        version: 3.10.3
+      typescript:
+        specifier: ~6.0.3
+        version: 6.0.3
 
   apps/web:
     dependencies:
@@ -273,9 +285,16 @@ importers:
 
   packages/shared:
     dependencies:
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
       zod:
         specifier: ^4.6.7
         version: 4.6.7
+    devDependencies:
+      '@types/react':
+        specifier: ^19.3.4
+        version: 19.3.4
 
 packages:
 

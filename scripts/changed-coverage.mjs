@@ -105,7 +105,14 @@ export function evaluate(changed, lcov) {
     }
   }
   const percent = measured === 0 ? 100 : (covered / measured) * 100;
-  return { measured, covered, percent, uncovered, unknown, ok: percent >= THRESHOLD };
+  return {
+    measured,
+    covered,
+    percent,
+    uncovered,
+    unknown,
+    ok: percent >= THRESHOLD && unknown.length === 0,
+  };
 }
 
 /** @param {string[]} argv */
@@ -143,7 +150,10 @@ function main() {
   const result = evaluate(parseChangedLines(diff), parseLcov(readFileSync(lcovPath, 'utf8')));
 
   for (const file of result.unknown) {
-    console.warn(`changed-coverage: ${file} isn't in ${lcovPath}, so its lines weren't measured`);
+    console.error(
+      `changed-coverage: ${file} isn't in ${lcovPath}, so its changed lines can't be measured. ` +
+        'Re-run "pnpm test --coverage" on this checkout and check coverage.exclude.',
+    );
   }
   for (const [file, lines] of Object.entries(result.uncovered)) {
     console.error(`  ${file}: uncovered changed lines ${lines.join(', ')}`);
@@ -153,7 +163,7 @@ function main() {
       `(${result.percent.toFixed(1)}%, needs ${THRESHOLD}%)`,
   );
   if (!result.ok) {
-    console.error('changed-coverage: failed. Add tests for the lines above.');
+    console.error('changed-coverage: failed. Fix the files and lines above.');
     return 1;
   }
   return 0;

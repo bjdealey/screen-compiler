@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { release } from '../../scripts/release.ts';
@@ -9,8 +10,18 @@ const current = release();
 
 export default defineConfig({
   plugins: [react()],
-  // The manifest lets scripts/bundle-size.mjs follow every chunk /preview.html can load.
-  build: { sourcemap: 'hidden', manifest: true },
+  build: {
+    sourcemap: 'hidden',
+    // The manifest lets scripts/bundle-size.mjs follow every chunk /preview.html can load.
+    manifest: true,
+    // Two entries: the editor, and the sandboxed frame that runs the owner's components.
+    rollupOptions: {
+      input: {
+        main: resolve(import.meta.dirname, 'index.html'),
+        preview: resolve(import.meta.dirname, 'preview.html'),
+      },
+    },
+  },
   define: {
     __RELEASE__: JSON.stringify(current.sha),
     __ENVIRONMENT__: JSON.stringify(current.environment),

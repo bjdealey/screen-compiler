@@ -7,9 +7,13 @@
     "start": "node src/index.ts"
   },
   "dependencies": {
-    "@screen-compiler/shared": "workspace:*",
     "@hono/node-server": "^2.1.11",
+    "@screen-compiler/shared": "workspace:*",
     "@sentry/node": "^11.27.0",
-    "hono": "^5.0.2"
+    "@types/react": "^19.3.4",
+    "hono": "^5.0.2",
+    "lightningcss": "^1.33.0",
+    "prettier": "^3.10.3",
+    "typescript": "~6.0.3"
   }
 }

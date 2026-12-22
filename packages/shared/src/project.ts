@@ -91,7 +91,7 @@ export const appPathSchema: z.ZodType<AppPath> = z.string().refine(isAppPath, {
 
 const idSchema = z.string().min(1).max(100);
 
-const pathAliasSchema: z.ZodType<PathAlias> = z.strictObject({
+export const pathAliasSchema: z.ZodType<PathAlias> = z.strictObject({
   prefix: z.string().min(1).max(MAX_PATH_LENGTH).endsWith('/'),
   target: z
     .string()
@@ -129,7 +129,7 @@ export const projectFileSchema: z.ZodType<ProjectFile> = z.discriminatedUnion('k
   }),
 ]);
 
-const componentRefSchema: z.ZodType<ComponentRef> = z.strictObject({
+export const componentRefSchema: z.ZodType<ComponentRef> = z.strictObject({
   file: appPathSchema,
   exportName: z.string().min(1).max(200),
 });
@@ -151,12 +151,20 @@ export const groupNodeSchema: z.ZodType<GroupNode> = z.lazy(() =>
   }),
 );
 
+/**
+ * What a prop's name may be: a JSX attribute name (an identifier, hyphens allowed after the
+ * first character). Project files are untrusted and the name is written raw into exported code.
+ */
+export const PROP_NAME_PATTERN = /^[A-Za-z_$][A-Za-z0-9_$-]*$/;
+
+export const propNameSchema = z.string().regex(PROP_NAME_PATTERN);
+
 export const instanceNodeSchema: z.ZodType<InstanceNode> = z.lazy(() =>
   z.strictObject({
     type: z.literal('instance'),
     id: idSchema,
     component: componentRefSchema,
-    props: z.record(z.string(), propValueSchema),
+    props: z.record(propNameSchema, propValueSchema),
     children: z.union([z.array(layoutNodeSchema), z.string(), z.null()]),
     grow: z.boolean(),
   }),
@@ -213,11 +221,17 @@ export const screenSchema: z.ZodType<Screen> = z.strictObject({
   root: screenRootSchema as z.ZodType<GroupNode>,
 });
 
+/** A project's name: 1 to 80 characters. */
+export const projectNameSchema = z
+  .string()
+  .min(1, { message: 'must be at least 1 character' })
+  .max(80, { message: 'must be at most 80 characters' });
+
 export const projectSchema: z.ZodType<Project> = z
   .strictObject({
     format: z.literal(PROJECT_FORMAT),
     version: z.literal(PROJECT_VERSION),
-    name: z.string().min(1).max(80),
+    name: projectNameSchema,
     settings: projectSettingsSchema,
     files: z.array(projectFileSchema),
     screens: z.array(screenSchema),

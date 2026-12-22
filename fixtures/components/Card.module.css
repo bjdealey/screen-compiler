@@ -1,0 +1,32 @@
+.card {
+  background: #ffffff;
+  border: 1px solid #d0d5dd;
+  border-radius: 8px;
+}
+
+.title {
+  margin: 0;
+  padding: 12px 16px;
+  font-size: 18px;
+}
+
+.padded {
+  padding: 16px;
+}
+
+.footer {
+  border-top: 1px solid #d0d5dd;
+  padding: 8px 16px;
+}
+
+.elevation0 {
+  box-shadow: none;
+}
+
+.elevation1 {
+  box-shadow: 0 1px 3px rgb(0 0 0 / 20%);
+}
+
+.elevation2 {
+  box-shadow: 0 4px 12px rgb(0 0 0 / 30%);
+}

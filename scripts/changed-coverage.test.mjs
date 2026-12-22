@@ -101,8 +101,9 @@ describe('evaluate', () => {
     expect(evaluate(other, lcovOf({}))).toMatchObject({ measured: 0, percent: 100, ok: true });
   });
 
-  test('reports a changed file that coverage never saw', () => {
+  test('fails on a changed file that coverage never saw', () => {
     const result = evaluate(changed, new Map());
     expect(result.unknown).toEqual(['packages/shared/src/a.ts']);
+    expect(result.ok).toBe(false);
   });
 });

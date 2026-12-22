@@ -1,0 +1,37 @@
+.fx-button {
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+  font: inherit;
+}
+
+.fx-button--primary {
+  background: #2255cc;
+  color: #ffffff;
+}
+
+.fx-button--secondary {
+  background: #e4e7ee;
+  color: #1c2333;
+}
+
+.fx-button--danger {
+  background: #c62828;
+  color: #ffffff;
+}
+
+.fx-button--sm {
+  padding: 4px 8px;
+}
+
+.fx-button--md {
+  padding: 8px 16px;
+}
+
+.fx-button--lg {
+  padding: 12px 24px;
+}
+
+.fx-button__badge {
+  margin-left: 8px;
+}

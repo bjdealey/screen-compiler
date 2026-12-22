@@ -7,3 +7,8 @@ coverage/
 playwright-report/
 test-results/
 .factory/
+
+# A fixture with a deliberate syntax error
+fixtures/components/Broken.tsx
+# Keeps the double quotes in @import "tailwindcss" that the spec shows
+fixtures/components/styles/tailwind.css

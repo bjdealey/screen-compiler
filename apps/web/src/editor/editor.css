@@ -133,6 +133,20 @@
   display: block;
   background: #fff;
 }
+.canvas-drop {
+  position: absolute;
+  inset: 0;
+}
+.canvas-drop-indicator {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+  background: #2563eb;
+}
+.canvas-drop-indicator[data-kind='box'] {
+  background: rgba(37, 99, 235, 0.12);
+  outline: 2px dashed #2563eb;
+}
 .canvas-overlay {
   position: absolute;
   inset: 0;

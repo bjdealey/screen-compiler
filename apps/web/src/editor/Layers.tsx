@@ -17,6 +17,7 @@ import {
   readDraggedComponent,
   readDraggedNode,
   setDraggedNode,
+  endNodeDrag,
 } from './dragPayload.ts';
 import {
   actionForKey,
@@ -280,7 +281,10 @@ export function Layers() {
                 draggable={row.parentId !== null}
                 onClick={(event) => onClick(event, row.id)}
                 onDragStart={(event) => setDraggedNode(event.dataTransfer, row.id)}
-                onDragEnd={() => setDrop(null)}
+                onDragEnd={() => {
+                  endNodeDrag();
+                  setDrop(null);
+                }}
                 onDragOver={(event) => onDragOverRow(event, row)}
                 onDrop={(event) => onDropRow(event, row)}
               >

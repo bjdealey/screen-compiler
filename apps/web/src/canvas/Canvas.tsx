@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { useEditorState, useEditorStore } from '../editor/EditorContext.tsx';
+import { DragDrop } from './DragDrop.tsx';
 import type { FrameController } from './frameController.ts';
 import { Overlay } from './Overlay.tsx';
 import { PreviewFrame, type FrameRect } from './PreviewFrame.tsx';
@@ -101,6 +102,7 @@ export function Canvas() {
   const [zoom, setZoom] = useState(MAX_ZOOM);
   const [clean, setClean] = useState(false);
   const [rects, setRects] = useState<FrameRect[]>([]);
+  const [dropProblem, setDropProblem] = useState<string | null>(null);
   const area = useRef<HTMLDivElement>(null);
   const controller = useRef<FrameController | null>(null);
   const available = useContentWidth(area);
@@ -143,6 +145,11 @@ export function Canvas() {
           Clean preview
         </button>
       </div>
+      {dropProblem ? (
+        <p role="alert" className="canvas-problem">
+          {dropProblem}
+        </p>
+      ) : null}
       <div ref={area} className="canvas-area">
         <PreviewFrame
           mode={clean ? 'clean' : 'edit'}
@@ -152,13 +159,16 @@ export function Canvas() {
           controllerRef={controller}
         >
           {clean ? null : (
-            <Overlay
-              rects={rects}
-              scale={scale}
-              selection={selection}
-              onSelect={(id) => store.select([id])}
-              onScroll={(dx, dy) => controller.current?.scrollBy(dx, dy)}
-            />
+            <DragDrop rects={rects} scale={scale} onProblem={setDropProblem}>
+              <Overlay
+                rects={rects}
+                scale={scale}
+                selection={selection}
+                onSelect={(id) => store.select([id])}
+                canDrag={(id) => id !== screen?.root.id}
+                onScroll={(dx, dy) => controller.current?.scrollBy(dx, dy)}
+              />
+            </DragDrop>
           )}
         </PreviewFrame>
       </div>

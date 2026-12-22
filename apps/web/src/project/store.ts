@@ -47,6 +47,7 @@ import {
   type TreeLimits,
   type TreeResult,
 } from './treeOps.ts';
+import { reconcileProject, type DroppedProp } from './reconcile.ts';
 import { checkUpload, withFiles } from './uploads.ts';
 
 /** What the editor shows. Replaced, never mutated, so selectors can compare by reference. */
@@ -154,6 +155,11 @@ export interface EditorStore {
   // View state, which undo doesn't touch.
   select: (ids: NodeId[]) => void;
   setAnalysis: (analysis: AnalyzeResponse | null) => void;
+  /**
+   * Stores a new analysis and brings every instance in step with it (props that no longer exist
+   * or changed kind are dropped), as one change that undo reverts. `dropped` lists what went.
+   */
+  applyAnalysis: (analysis: AnalyzeResponse) => ActionResult<{ dropped: DroppedProp[] }>;
 
   /** Puts a different project in (open, new). The history starts again. */
   replaceProject: (project: Project) => void;
@@ -268,7 +274,7 @@ export function createEditorStore(initial: Project, options: EditorStoreOptions 
   /** Records `project` as the next undo step, unless nothing changed. */
   function change(
     project: Project,
-    next: Partial<Pick<EditorState, 'selection' | 'currentScreenId'>> = {},
+    next: Partial<Pick<EditorState, 'selection' | 'currentScreenId' | 'analysis'>> = {},
   ) {
     history = record(history, project, historyLimit);
     commit(next);
@@ -568,6 +574,11 @@ export function createEditorStore(initial: Project, options: EditorStoreOptions 
 
     select: (ids) => commit({ selection: ids }),
     setAnalysis: (analysis) => commit({ analysis }),
+    applyAnalysis(analysis) {
+      const { project, dropped } = reconcileProject(state.project, analysis);
+      change(project, { analysis });
+      return { ok: true, dropped };
+    },
 
     replaceProject(project) {
       history = createHistory(project);

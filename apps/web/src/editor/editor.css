@@ -8,6 +8,45 @@
   padding: 0.5rem 1rem;
   border-bottom: 1px solid #d4d4d8;
 }
+.editor-header {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+}
+.editor-settings {
+  max-height: 50vh;
+  overflow: auto;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid #d4d4d8;
+}
+.settings {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 36rem;
+}
+.settings-field,
+.settings-group {
+  display: grid;
+  gap: 0.25rem;
+}
+.settings-group {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.settings-alias {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+.settings-styles {
+  margin: 0;
+  padding-left: 1.5rem;
+}
+.settings-error {
+  color: #b91c1c;
+}
 .editor-header h1 {
   margin: 0;
   font-size: 1.125rem;
@@ -51,6 +90,39 @@
 .editor-canvas {
   overflow: auto;
   background: #f4f4f5;
+}
+.library h2 {
+  margin: 0.75rem 0 0.25rem;
+  font-size: 0.875rem;
+}
+.library input[type='search'] {
+  width: 100%;
+  box-sizing: border-box;
+}
+.library-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.library-row {
+  padding: 0.25rem 0;
+  border-bottom: 1px solid #e4e4e7;
+  font-size: 0.8125rem;
+}
+.library-row[draggable='true'] {
+  cursor: grab;
+}
+.library-path {
+  word-break: break-all;
+  color: #3f3f46;
+}
+.library-note,
+.library-empty {
+  margin: 0;
+  color: #52525b;
+}
+.library-problems {
+  color: #92400e;
 }
 .screens h2 {
   margin: 0;

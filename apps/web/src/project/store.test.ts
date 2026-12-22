@@ -234,6 +234,27 @@ describe('files and settings', () => {
   });
 });
 
+describe('renameProject', () => {
+  test('renames within 1 to 80 characters, and undoes', () => {
+    const store = make();
+    expect(store.renameProject('Shop').ok).toBe(true);
+    expect(store.getState().project.name).toBe('Shop');
+    expect(store.renameProject('').ok).toBe(false);
+    expect(store.renameProject('x'.repeat(81)).ok).toBe(false);
+    expect(store.renameProject('x'.repeat(80)).ok).toBe(true);
+    store.undo();
+    expect(store.getState().project.name).toBe('Shop');
+  });
+
+  test('the same name is not a change', () => {
+    const store = make();
+    const listener = vi.fn();
+    store.subscribe(listener);
+    expect(store.renameProject('Test').ok).toBe(true);
+    expect(listener).not.toHaveBeenCalled();
+  });
+});
+
 describe('screens', () => {
   test('create switches to the new screen', () => {
     const store = make();

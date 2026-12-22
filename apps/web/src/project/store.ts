@@ -3,6 +3,7 @@ import {
   checkLimits,
   initialProps,
   projectFileSchema,
+  projectNameSchema,
   projectSettingsSchema,
   propNameSchema,
   propValueSchema,
@@ -132,6 +133,7 @@ export interface EditorStore {
   removeFile: (path: AppPath) => ActionResult;
   renameFile: (from: AppPath, to: AppPath) => ActionResult;
   updateSettings: (patch: Partial<ProjectSettings>) => ActionResult;
+  renameProject: (name: string) => ActionResult;
 
   // Screens.
   createScreen: (name: string, frame?: Screen['frame']) => ActionResult<{ id: ScreenId }>;
@@ -464,6 +466,15 @@ export function createEditorStore(initial: Project, options: EditorStoreOptions 
         return { ok: true };
       }
       change({ ...state.project, settings: merged.data });
+      return { ok: true };
+    },
+    renameProject(name) {
+      const parsed = projectNameSchema.safeParse(name);
+      if (!parsed.success) {
+        return fail(`the project's name ${parsed.error.issues[0]?.message ?? 'is invalid'}`);
+      }
+      if (name === state.project.name) return { ok: true };
+      change({ ...state.project, name });
       return { ok: true };
     },
 

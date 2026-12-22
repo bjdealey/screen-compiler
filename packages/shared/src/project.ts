@@ -91,7 +91,7 @@ export const appPathSchema: z.ZodType<AppPath> = z.string().refine(isAppPath, {
 
 const idSchema = z.string().min(1).max(100);
 
-const pathAliasSchema: z.ZodType<PathAlias> = z.strictObject({
+export const pathAliasSchema: z.ZodType<PathAlias> = z.strictObject({
   prefix: z.string().min(1).max(MAX_PATH_LENGTH).endsWith('/'),
   target: z
     .string()
@@ -129,7 +129,7 @@ export const projectFileSchema: z.ZodType<ProjectFile> = z.discriminatedUnion('k
   }),
 ]);
 
-const componentRefSchema: z.ZodType<ComponentRef> = z.strictObject({
+export const componentRefSchema: z.ZodType<ComponentRef> = z.strictObject({
   file: appPathSchema,
   exportName: z.string().min(1).max(200),
 });

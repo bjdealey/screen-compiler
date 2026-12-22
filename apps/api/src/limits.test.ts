@@ -1,8 +1,10 @@
+import { LIMITS } from '@screen-compiler/shared';
 import { describe, expect, test } from 'vitest';
 import { ApiFailure } from './errors.ts';
 import {
   RateLimiter,
   checkFileLimits,
+  checkListLimits,
   clientKey,
   isJsonContentType,
   readBodyText,
@@ -146,6 +148,27 @@ describe('checkFileLimits', () => {
   test('leaves out a path that is not text', () => {
     expect(() => checkFileLimits({ files: [{ path: 5, content: 'abcd' }] }, limits)).toThrowError(
       expect.objectContaining({ details: { limit: 3 } }),
+    );
+  });
+});
+
+describe('checkListLimits', () => {
+  const lists = [
+    ['assetPaths', LIMITS.maxAssetPaths],
+    ['aliases', LIMITS.maxAliases],
+  ] as const;
+
+  test('passes bodies without the lists, and lists at their limits', () => {
+    expect(() => checkListLimits(null)).not.toThrow();
+    expect(() => checkListLimits({ assetPaths: 'no', aliases: {} })).not.toThrow();
+    for (const [name, limit] of lists) {
+      expect(() => checkListLimits({ [name]: new Array(limit).fill(0) })).not.toThrow();
+    }
+  });
+
+  test.each(lists)('refuses %s one entry over, naming the limit', (name, limit) => {
+    expect(() => checkListLimits({ [name]: new Array(limit + 1).fill(0) })).toThrowError(
+      expect.objectContaining({ status: 413, details: { limit } }),
     );
   });
 });

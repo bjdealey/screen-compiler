@@ -7,6 +7,7 @@ import type {
 } from '@screen-compiler/shared';
 import { resolveImport } from '@screen-compiler/shared';
 import { transform } from 'lightningcss';
+import { MAX_CSS_DEPTH, nestsTooDeeply } from './cssDepth.ts';
 
 export interface StylesResult {
   styles: CompiledStyle[]; // one for every css file, in the order given
@@ -93,6 +94,21 @@ export function analyzeStyles(
     const imports: AppPath[] = [];
     let tailwind = false;
 
+    /** Reports a file that wasn't processed, and leaves it as written. */
+    const unprocessed = (failure: ParseFailure): CompiledStyle => {
+      diagnostics.push({ path: file.path, severity: 'error', ...failure });
+      // The preview can still apply what the browser can read of it.
+      return { path: file.path, css: file.content, urls: [], imports: [], tailwind: false };
+    };
+
+    if (nestsTooDeeply(file.content)) {
+      return unprocessed({
+        message: `The CSS nests more than ${MAX_CSS_DEPTH} blocks deep, so it wasn’t processed.`,
+        line: 1,
+        column: 1,
+      });
+    }
+
     try {
       const result = transform({
         filename: file.path,
@@ -152,16 +168,7 @@ export function analyzeStyles(
       }
       return style;
     } catch (error) {
-      const failure = parseFailure(error);
-      diagnostics.push({
-        path: file.path,
-        line: failure.line,
-        column: failure.column,
-        severity: 'error',
-        message: failure.message,
-      });
-      // Left as written, so the preview can still apply what the browser can read of it.
-      return { path: file.path, css: file.content, urls: [], imports: [], tailwind: false };
+      return unprocessed(parseFailure(error));
     }
   });
 

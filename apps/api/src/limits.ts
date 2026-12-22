@@ -69,6 +69,23 @@ function tooLarge(limit: number, path?: string): ApiFailure {
   );
 }
 
+/**
+ * Throws 413 when the parsed body's `assetPaths` or `aliases` is over its cap. This has to run
+ * before the schema, which visits every entry of a list and reports each bad one however long the
+ * list is: a 5 MB list of them runs the server out of memory. `files` is capped by
+ * checkFileLimits.
+ */
+export function checkListLimits(body: unknown): void {
+  if (typeof body !== 'object' || body === null) return;
+  const { assetPaths, aliases } = body as { assetPaths?: unknown; aliases?: unknown };
+  for (const [list, limit] of [
+    [assetPaths, LIMITS.maxAssetPaths],
+    [aliases, LIMITS.maxAliases],
+  ] as const) {
+    if (Array.isArray(list) && list.length > limit) throw tooLarge(limit);
+  }
+}
+
 /** Reads a request body as text, stopping as soon as it passes `maxBytes`. */
 export async function readBodyText(request: Request, maxBytes: number): Promise<string> {
   const declared = Number(request.headers.get('content-length'));

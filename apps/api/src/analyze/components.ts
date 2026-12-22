@@ -13,7 +13,14 @@ import {
   type RealFileSystem,
 } from './host.ts';
 import { compileModules, unresolvedImportProblems, unresolvedImportsOf } from './modules.ts';
-import { findFunctionNode, readProps, unwrap, type ReadProps } from './props.ts';
+import {
+  findFunctionNode,
+  MAX_DESCRIPTION_LENGTH,
+  readProps,
+  truncate,
+  unwrap,
+  type ReadProps,
+} from './props.ts';
 import { isJsxLike } from './reactTypes.ts';
 
 export interface ComponentsResult {
@@ -103,10 +110,22 @@ function defaultExportName(declaration: ts.Declaration, path: AppPath): string {
   return fallback;
 }
 
+/** What a file TypeScript threw on is reported as. */
+export function unreadableDiagnostic(path: AppPath): Diagnostic {
+  return {
+    path,
+    line: 1,
+    column: 1,
+    severity: 'error',
+    message:
+      'TypeScript couldn’t read this file. Check it for unbalanced or very deeply nested code.',
+  };
+}
+
 function documentation(checker: ts.TypeChecker, ...symbols: ts.Symbol[]): string | undefined {
   for (const symbol of symbols) {
     const text = ts.displayPartsToString(symbol.getDocumentationComment(checker)).trim();
-    if (text !== '') return text;
+    if (text !== '') return truncate(text, MAX_DESCRIPTION_LENGTH);
   }
   return undefined;
 }
@@ -140,18 +159,15 @@ export function findComponents(
   const components: ComponentSpec[] = [];
   const diagnostics: Diagnostic[] = [];
 
-  for (const file of input.files) {
-    if (file.kind !== 'source') continue;
-    const sourceFile = program.getSourceFile(toVirtual(file.path));
-    if (sourceFile === undefined) continue;
-
+  /** Reads one file's syntax errors and exported components. */
+  const readFile = (path: AppPath, sourceFile: ts.SourceFile): void => {
     const syntax = program
       .getSyntacticDiagnostics(sourceFile)
-      .map((diagnostic) => diagnosticOf(file.path, sourceFile, diagnostic));
+      .map((diagnostic) => diagnosticOf(path, sourceFile, diagnostic));
     diagnostics.push(...syntax);
 
     const moduleSymbol = checker.getSymbolAtLocation(sourceFile);
-    if (moduleSymbol === undefined || file.path.endsWith('.d.ts')) continue;
+    if (moduleSymbol === undefined || path.endsWith('.d.ts')) return;
 
     for (const exported of checker.getExportsOfModule(moduleSymbol)) {
       const target =
@@ -162,8 +178,7 @@ export function findComponents(
       if (declaration.getSourceFile() !== sourceFile) continue;
 
       const importKind = exported.name === 'default' ? 'default' : 'named';
-      const name =
-        importKind === 'default' ? defaultExportName(declaration, file.path) : exported.name;
+      const name = importKind === 'default' ? defaultExportName(declaration, path) : exported.name;
       if (!/^[A-Z]/.test(name)) continue;
 
       const fn = functionOf(declaration);
@@ -181,7 +196,7 @@ export function findComponents(
       if (syntax.length > 0) {
         problems.push({
           code: 'SOURCE_ERROR',
-          message: `${file.path} has a syntax error at line ${syntax[0]?.line ?? 1}: ${syntax[0]?.message ?? ''}`,
+          message: `${path} has a syntax error at line ${syntax[0]?.line ?? 1}: ${syntax[0]?.message ?? ''}`,
         });
       } else {
         const parameter = signature.getParameters()[0];
@@ -215,12 +230,12 @@ export function findComponents(
         }
       }
 
-      const unresolvedImports = unresolvedImportsOf(file.path, modules);
+      const unresolvedImports = unresolvedImportsOf(path, modules);
       problems.push(...unresolvedImportProblems(unresolvedImports));
 
       const description = documentation(checker, exported, target);
       components.push({
-        ref: { file: file.path, exportName: exported.name },
+        ref: { file: path, exportName: exported.name },
         name,
         importKind,
         ...(description === undefined ? {} : { description }),
@@ -229,6 +244,18 @@ export function findComponents(
         problems,
         unresolvedImports,
       });
+    }
+  };
+
+  for (const file of input.files) {
+    if (file.kind !== 'source') continue;
+    const sourceFile = program.getSourceFile(toVirtual(file.path));
+    if (sourceFile === undefined) continue;
+    try {
+      readFile(file.path, sourceFile);
+    } catch {
+      // The type checker recurses, so a long enough chain of declarations overflows it.
+      diagnostics.push(unreadableDiagnostic(file.path));
     }
   }
 

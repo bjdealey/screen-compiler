@@ -1,13 +1,39 @@
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 const testFiles = '**/*.test.{ts,tsx}';
 
+/**
+ * The files that start workers which analyze for real. Each worker loads TypeScript and React's
+ * types, seconds of CPU on a CI runner, and beside them other files' tests pass their time
+ * limit. So they run on their own, after everything else.
+ */
+const workerTests = [
+  'apps/api/src/routes/analyze.test.ts',
+  'apps/api/src/health.test.ts',
+  'apps/api/src/start.test.ts',
+  'apps/api/src/analyze/index.test.ts',
+];
+
 export default defineConfig({
   test: {
-    include: [
-      '{apps,packages}/*/src/**/*.test.{ts,tsx}',
-      'scripts/*.test.{ts,mjs}',
-      'e2e/support/*.test.ts',
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'main',
+          include: [
+            '{apps,packages}/*/src/**/*.test.{ts,tsx}',
+            'scripts/*.test.{ts,mjs}',
+            'e2e/support/*.test.ts',
+          ],
+          exclude: [...configDefaults.exclude, ...workerTests],
+          sequence: { groupOrder: 0 },
+        },
+      },
+      {
+        extends: true,
+        test: { name: 'workers', include: workerTests, sequence: { groupOrder: 1 } },
+      },
     ],
     passWithNoTests: true,
     coverage: {

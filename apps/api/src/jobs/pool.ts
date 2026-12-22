@@ -94,7 +94,8 @@ function workLimit(reason: WorkLimitReason): ApiFailure {
 /**
  * Runs jobs in worker_threads workers: at most `size` at once and `maxQueued` waiting, and one
  * per client. A worker that passes the time limit, runs out of memory or exits fails its job
- * with 503 WORK_LIMIT_EXCEEDED.
+ * with 503 WORK_LIMIT_EXCEEDED, as does a job whose answer is too large to send (reason
+ * 'memory').
  *
  * The pool keeps `size` workers started ahead of any job, so a request doesn't pay for loading
  * the handlers. Each worker runs one job and is then stopped, so no state survives from one
@@ -286,7 +287,7 @@ export class WorkerPool {
     this.clearRetry();
     this.retire(slot);
     if (message.ok) job.resolve(message.result);
-    else job.reject(new Error(message.message));
+    else job.reject(message.tooLarge ? workLimit('memory') : new Error(message.message));
     this.pump();
   }
 

@@ -1,4 +1,5 @@
 import { resourceLimits, threadId } from 'node:worker_threads';
+import { serializeWithin } from './result.ts';
 import type { JobHandlers } from './run.ts';
 
 let remembered: unknown;
@@ -56,6 +57,8 @@ export const handlers: JobHandlers = {
     const hoard: number[][] = [];
     for (;;) hoard.push(new Array<number>(1_000_000).fill(1));
   },
+  /** An answer over the size the server sends. */
+  tooLarge: () => serializeWithin('too long', 1),
   /** A worker that exits in the middle of a job. */
   crash: () => process.exit(3),
   throws: () => {

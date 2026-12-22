@@ -50,24 +50,39 @@ function requiredSpecifiers(code: string): string[] {
  * Every source file except `.d.ts` as a CompiledModule. This only parses and compiles: the
  * uploaded code is untrusted and never runs here. A file with a syntax error still gets a module;
  * the syntax error is reported by the component analysis.
+ *
+ * TypeScript recurses, and asserts, so a few files make it throw. With `onFailure`, such a file
+ * gets an empty module and is named to the caller; without it, the error is thrown.
  */
-export function compileModules(input: ModulesInput): CompiledModule[] {
+export function compileModules(
+  input: ModulesInput,
+  onFailure?: (path: AppPath) => void,
+): CompiledModule[] {
   const filePaths = new Set<AppPath>(input.assetPaths);
   for (const file of input.files) filePaths.add(file.path);
 
   const modules: CompiledModule[] = [];
   for (const file of input.files) {
     if (file.kind !== 'source' || file.path.endsWith('.d.ts')) continue;
-    const { outputText } = ts.transpileModule(file.content, {
-      fileName: file.path,
-      compilerOptions: COMPILER_OPTIONS,
-      reportDiagnostics: false,
-    });
+    let code = '';
+    let specifiers: string[] = [];
+    try {
+      const output = ts.transpileModule(file.content, {
+        fileName: file.path,
+        compilerOptions: COMPILER_OPTIONS,
+        reportDiagnostics: false,
+      }).outputText;
+      specifiers = requiredSpecifiers(output);
+      code = output;
+    } catch (error) {
+      if (onFailure === undefined) throw error;
+      onFailure(file.path);
+    }
     const imports: Record<string, ResolvedImport> = {};
-    for (const specifier of requiredSpecifiers(outputText)) {
+    for (const specifier of specifiers) {
       imports[specifier] = resolveImport(specifier, file.path, filePaths, input.aliases);
     }
-    modules.push({ path: file.path, code: outputText, imports });
+    modules.push({ path: file.path, code, imports });
   }
   return modules;
 }

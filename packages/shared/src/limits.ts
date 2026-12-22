@@ -3,6 +3,9 @@ export const LIMITS = {
   maxBodyBytes: 5 * 1024 * 1024,
   maxTextFiles: 300, // source and css files; assets don't count
   maxFileBytes: 512 * 1024, // each text file
+  maxAssetPaths: 5_000, // assets an API request may name
+  maxAliases: 100, // path aliases in an API request
+  maxResponseBytes: 16 * 1024 * 1024, // the analysis answer, as JSON
   maxProjectBytes: 10 * 1024 * 1024, // the serialized project, assets included
   maxNodes: 2_000, // per screen
   maxDepth: 64,

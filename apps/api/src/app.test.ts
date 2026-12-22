@@ -14,13 +14,23 @@ import { createApp, requestBody, type AppOptions } from './app.ts';
 
 describe('/healthz', () => {
   test('reports the release it runs, and is never cached', async () => {
+    const webDist = mkdtempSync(join(tmpdir(), 'web-dist-'));
+    writeFileSync(join(webDist, 'index.html'), '<!doctype html>');
+    writeFileSync(join(webDist, 'preview.html'), '<!doctype html>');
     const app = createApp({
       release: { sha: 'abc123', version: '1.2.3', environment: 'test' },
+      webDist,
+      pool: { warm: true, run: () => Promise.reject(new Error('no job runs here')) },
     });
     const res = await app.request('/healthz');
     expect(res.status).toBe(200);
     expect(res.headers.get('cache-control')).toBe('no-store');
-    expect(await res.json()).toEqual({ status: 'ok', sha: 'abc123', version: '1.2.3' });
+    expect(await res.json()).toEqual({
+      status: 'ok',
+      sha: 'abc123',
+      version: '1.2.3',
+      checks: { webDist: true, workers: true },
+    });
   });
 });
 

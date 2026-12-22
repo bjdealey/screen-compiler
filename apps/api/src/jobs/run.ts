@@ -1,4 +1,5 @@
 import type { MessagePort } from 'node:worker_threads';
+import { ResultTooLarge } from './result.ts';
 
 /** What a job kind does. It gets the request's payload and keeps nothing afterwards. */
 export type JobHandler = (payload: unknown) => unknown | Promise<unknown>;
@@ -14,10 +15,12 @@ export interface JobMessage {
 /**
  * Worker to main thread. A job that fails reports a fixed message and nothing the handler threw:
  * errors from the compiler, the CSS parser and the formatter quote their input, and the message
- * ends up in Sentry.
+ * ends up in Sentry. `tooLarge` marks the one failure that is the request's doing: an answer
+ * over the size the server sends.
  */
 export type ResultMessage =
-  { id: number; ok: true; result: unknown } | { id: number; ok: false; message: string };
+  | { id: number; ok: true; result: unknown }
+  | { id: number; ok: false; message: string; tooLarge?: true };
 
 /** What every failed job reports, whatever it threw. */
 export const JOB_FAILED = 'The job failed.';
@@ -35,8 +38,9 @@ export async function runJob(handlers: JobHandlers, job: JobMessage): Promise<Re
     const handler = Object.hasOwn(handlers, job.kind) ? handlers[job.kind] : undefined;
     if (!handler) return { id: job.id, ok: false, message: 'Unknown job kind.' };
     return { id: job.id, ok: true, result: await handler(job.payload) };
-  } catch {
-    return { id: job.id, ok: false, message: JOB_FAILED };
+  } catch (error) {
+    const failed = { id: job.id, ok: false, message: JOB_FAILED } as const;
+    return error instanceof ResultTooLarge ? { ...failed, tooLarge: true } : failed;
   }
 }
 

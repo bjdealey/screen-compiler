@@ -106,10 +106,9 @@ export function createApp({ release, webDist, onError, limits, now }: AppOptions
     await next();
   };
 
-  for (const path of ['/api', '/api/*']) {
-    app.use(path, apiGuard);
-    app.use(path, apiChecks);
-  }
+  // '/api/*' also matches '/api' itself, so register once or the checks run twice.
+  app.use('/api/*', apiGuard);
+  app.use('/api/*', apiChecks);
 
   if (webDist) {
     const files = serveStatic({ root: webDist });

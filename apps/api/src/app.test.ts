@@ -138,6 +138,7 @@ describe('/api request checks', () => {
       ['POST', '/api/nope'],
       ['GET', '/api/hello'],
       ['GET', '/api'],
+      ['POST', '/api'],
     ] as const) {
       const res = await app.request(path, {
         method,
@@ -315,5 +316,13 @@ describe('/api rate limit', () => {
     const { app } = clocked();
     for (let i = 0; i < 60; i++) await app.request('/api/x', { headers: as('1.1.1.1') });
     expect((await app.request('/api/x', { headers: as('1.1.1.1') })).status).toBe(429);
+  });
+
+  test('counts a request to exactly /api once: the 60th passes and the 61st gets 429', async () => {
+    const { app } = clocked();
+    for (let i = 0; i < 60; i++) {
+      expect((await app.request('/api', { headers: as('1.1.1.1') })).status).toBe(404);
+    }
+    expect((await app.request('/api', { headers: as('1.1.1.1') })).status).toBe(429);
   });
 });

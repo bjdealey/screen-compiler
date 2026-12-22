@@ -19,6 +19,7 @@ import {
   type RequestLimits,
 } from './limits.ts';
 import { analyzeRoute } from './routes/analyze.ts';
+import { exportRoute } from './routes/export.ts';
 
 /** What the app needs of the worker pool. */
 export type AnalysisPool = Pick<WorkerPool, 'run' | 'warm'>;
@@ -27,7 +28,7 @@ export interface AppOptions {
   release: Release;
   /** The built SPA (apps/web/dist), relative to the working directory. Omit to serve no files. */
   webDist?: string;
-  /** Runs the analysis jobs. Without one there is no /api/analyze and /healthz stays 503. */
+  /** Runs the jobs. Without one there is no /api/analyze or /api/export, and /healthz is 503. */
   pool?: AnalysisPool;
   onError?: (error: unknown) => void;
   /** The Sentry DSN whose ingest origin the editor may connect to. Defaults to sentry.config.json. */
@@ -184,7 +185,10 @@ export function createApp({
   app.use('/api/*', apiGuard);
   app.use('/api/*', apiChecks);
 
-  if (pool) app.post('/api/analyze', analyzeRoute(pool));
+  if (pool) {
+    app.post('/api/analyze', analyzeRoute(pool));
+    app.post('/api/export', exportRoute(pool));
+  }
 
   if (webDist) {
     const files = serveStatic({ root: webDist });

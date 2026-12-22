@@ -9,6 +9,7 @@ const testFiles = '**/*.test.{ts,tsx}';
  */
 const workerTests = [
   'apps/api/src/routes/analyze.test.ts',
+  'apps/api/src/routes/export.test.ts',
   'apps/api/src/health.test.ts',
   'apps/api/src/start.test.ts',
   'apps/api/src/analyze/index.test.ts',

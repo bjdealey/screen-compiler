@@ -1,5 +1,5 @@
 import { LIMITS, appPathSchema, type Limits } from '@screen-compiler/shared';
-import { ApiFailure } from './errors.ts';
+import { ApiFailure, invalidBody } from './errors.ts';
 
 export type RequestLimits = Pick<
   Limits,
@@ -69,18 +69,49 @@ function tooLarge(limit: number, path?: string): ApiFailure {
   );
 }
 
+/** Far past any real screen: 64 nodes deep is about 130 levels of JSON. */
+const MAX_NESTING = 256;
+/** Far past any real export: 2,000 nodes and 5,000 asset paths are about 60,000 values. */
+export const MAX_EXPORT_VALUES = 200_000;
+
 /**
- * Throws 413 when the parsed body's `assetPaths` or `aliases` is over its cap. This has to run
+ * Throws 422 when the parsed body holds more values, or nests deeper, than anything real does.
+ * An export's body is copied to a worker and checked there, so this bounds what is copied: a
+ * 5 MB list of millions of entries takes hundreds of MB to copy and check, and a body of
+ * brackets overflows the stack.
+ */
+export function checkExportSize(body: unknown): void {
+  let values = 0;
+  // This recursion stops at MAX_NESTING, so it can't overflow.
+  const walk = (value: unknown, depth: number): void => {
+    values += 1;
+    if (values > MAX_EXPORT_VALUES) throw invalidBody('holds too many values');
+    if (typeof value !== 'object' || value === null) return;
+    if (depth > MAX_NESTING) throw invalidBody('is nested too deeply');
+    for (const inner of Object.values(value)) walk(inner, depth + 1);
+  };
+  walk(body, 1);
+}
+
+/**
+ * Throws 413 when the parsed body's `assetPaths`, `aliases` or settings list is over its cap. This has to run
  * before the schema, which visits every entry of a list and reports each bad one however long the
  * list is: a 5 MB list of them runs the server out of memory. `files` is capped by
  * checkFileLimits.
  */
 export function checkListLimits(body: unknown): void {
   if (typeof body !== 'object' || body === null) return;
-  const { assetPaths, aliases } = body as { assetPaths?: unknown; aliases?: unknown };
+  const { assetPaths, aliases, settings } = body as {
+    assetPaths?: unknown;
+    aliases?: unknown;
+    settings?: { aliases?: unknown; globalStyles?: unknown } | null;
+  };
   for (const [list, limit] of [
     [assetPaths, LIMITS.maxAssetPaths],
     [aliases, LIMITS.maxAliases],
+    // An export's lists are inside its settings. A global stylesheet is one of the text files.
+    [settings?.aliases, LIMITS.maxAliases],
+    [settings?.globalStyles, LIMITS.maxTextFiles],
   ] as const) {
     if (Array.isArray(list) && list.length > limit) throw tooLarge(limit);
   }

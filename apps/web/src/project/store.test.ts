@@ -503,3 +503,109 @@ describe('default ids', () => {
     expect(result.ok && result.id).toMatch(/^[0-9a-f-]{36}$/);
   });
 });
+
+describe('node edits', () => {
+  function withButton() {
+    const store = make();
+    const placed = store.insertInstance(button, { kind: 'inside', parent: 's1-root' });
+    const group = store.insertGroup({ kind: 'inside', parent: 's1-root' });
+    if (!placed.ok || !group.ok) throw new Error('setup');
+    return { store, button: placed.id, group: group.id };
+  }
+  const find = (store: EditorStore, id: string) => rootChildren(store).find((n) => n.id === id);
+  const inst = (store: EditorStore, id: string) => find(store, id) as InstanceNode;
+  const grp = (store: EditorStore, id: string) => find(store, id) as GroupNode;
+
+  test('setProp sets and unsets a prop as one undo step each', () => {
+    const { store, button: id } = withButton();
+    expect(store.setProp(id, 'size', { kind: 'string', value: 'lg' })).toEqual({ ok: true });
+    expect(inst(store, id).props.size).toEqual({ kind: 'string', value: 'lg' });
+    expect(store.setProp(id, 'size', null).ok).toBe(true);
+    expect(inst(store, id).props).toEqual({ label: { kind: 'string', value: 'label' } });
+    store.undo();
+    expect(inst(store, id).props.size).toEqual({ kind: 'string', value: 'lg' });
+  });
+
+  test('setProp changing nothing is not an undo step and does not notify', () => {
+    const { store, button: id } = withButton();
+    const listener = vi.fn();
+    store.setProp(id, 'size', { kind: 'string', value: 'lg' });
+    store.subscribe(listener);
+    store.setProp(id, 'size', { kind: 'string', value: 'lg' });
+    store.setProp(id, 'missing', null);
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  test('setProp refuses a bad name, a bad value, a group and an unknown node', () => {
+    const { store, button: id, group } = withButton();
+    expect(store.setProp(id, 'not valid', { kind: 'boolean', value: true }).ok).toBe(false);
+    expect(store.setProp(id, 'n', { kind: 'number', value: Number.NaN }).ok).toBe(false);
+    expect(store.setProp(group, 'n', { kind: 'boolean', value: true }).ok).toBe(false);
+    expect(store.setProp('nope', 'n', { kind: 'boolean', value: true })).toEqual({
+      ok: false,
+      error: 'no node "nope"',
+    });
+  });
+
+  test('setChildrenText sets text, and empty text goes back to an empty drop zone', () => {
+    const { store, button: id, group } = withButton();
+    expect(store.setChildrenText(id, 'Hi').ok).toBe(true);
+    expect(inst(store, id).children).toBe('Hi');
+    expect(store.setChildrenText(id, 'Hi there').ok).toBe(true);
+    expect(inst(store, id).children).toBe('Hi there');
+    expect(store.setChildrenText(id, '').ok).toBe(true);
+    expect(inst(store, id).children).toEqual([]);
+    expect(store.setChildrenText(group, 'x').ok).toBe(false);
+  });
+
+  test('setChildrenText refuses when there are nodes inside or no children at all', () => {
+    const { store, button: id } = withButton();
+    store.insertGroup({ kind: 'inside', parent: id });
+    expect(store.setChildrenText(id, 'x').ok).toBe(false);
+    const bare = make();
+    const placed = bare.insertInstance(
+      { ...button, children: 'none' },
+      { kind: 'inside', parent: 's1-root' },
+    );
+    if (!placed.ok) throw new Error('setup');
+    expect(bare.setChildrenText(placed.id, 'x').ok).toBe(false);
+  });
+
+  test('updateGroup changes settings and validates them', () => {
+    const { store, group } = withButton();
+    expect(store.updateGroup(group, { direction: 'row', gap: 12, wrap: true }).ok).toBe(true);
+    expect(grp(store, group)).toMatchObject({ direction: 'row', gap: 12, wrap: true });
+    expect(store.updateGroup(group, { padding: 256 }).ok).toBe(true);
+    for (const bad of [
+      { gap: -1 },
+      { padding: 257 },
+      { gap: 1.5 },
+      { align: 'middle' },
+      { direction: 'diagonal' },
+      { wrap: 'yes' },
+      { grow: true },
+    ]) {
+      expect(store.updateGroup(group, bad as never).ok).toBe(false);
+    }
+    expect(grp(store, group).padding).toBe(256);
+  });
+
+  test('updateGroup refuses an instance, and a same-value patch is not a change', () => {
+    const { store, button: id, group } = withButton();
+    expect(store.updateGroup(id, { gap: 1 }).ok).toBe(false);
+    const listener = vi.fn();
+    store.subscribe(listener);
+    store.updateGroup(group, { gap: 0 });
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  test('setGrow works on any node', () => {
+    const { store, button: id, group } = withButton();
+    expect(store.setGrow(id, true).ok).toBe(true);
+    expect(store.setGrow(group, true).ok).toBe(true);
+    expect(inst(store, id).grow).toBe(true);
+    expect(grp(store, group).grow).toBe(true);
+    expect(store.setGrow(id, false).ok).toBe(true);
+    expect(inst(store, id).grow).toBe(false);
+  });
+});

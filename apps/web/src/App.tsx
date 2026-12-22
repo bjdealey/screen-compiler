@@ -1,15 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  PROJECT_FORMAT,
-  PROJECT_VERSION,
-  defaultSettings,
-  type Project,
-} from '@screen-compiler/shared';
+import type { Project } from '@screen-compiler/shared';
 import { EditorShell } from './editor/EditorShell.tsx';
 import { UnreadableProject } from './editor/UnreadableProject.tsx';
 import { useTabState } from './editor/usePersistenceState.ts';
 import type { Persistence } from './project/persistence.ts';
 import type { LoadResult } from './project/storage.ts';
+import { newProject } from './project/projectFileActions.ts';
 import { createEditorStore, type EditorStore } from './project/store.ts';
 import { whenSettled } from './project/tabLock.ts';
 
@@ -28,17 +24,6 @@ type Session =
   /** The saved project can't be read; the owner decides what happens to it. */
   | { kind: 'unreadable'; result: Unreadable }
   | { kind: 'editing'; store: EditorStore };
-
-function newProject(): Project {
-  return {
-    format: PROJECT_FORMAT,
-    version: PROJECT_VERSION,
-    name: 'Untitled',
-    settings: defaultSettings(),
-    files: [],
-    screens: [],
-  };
-}
 
 /** What to show for what was found in storage. */
 function sessionFor(result: LoadResult): Session {

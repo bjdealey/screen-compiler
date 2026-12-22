@@ -7,6 +7,7 @@ import { EditorStoreProvider, ReadOnlyProvider } from './EditorContext.tsx';
 import { Inspector } from './Inspector.tsx';
 import { Layers } from './Layers.tsx';
 import { Library } from './Library.tsx';
+import { ProjectMenu } from './ProjectMenu.tsx';
 import { Screens } from './Screens.tsx';
 import { Settings } from './Settings.tsx';
 import { useAnalysis } from './useAnalysis.ts';
@@ -47,6 +48,7 @@ export function EditorShell({ store, analyze, persistence, reloading = false }: 
         <div className="editor">
           <header className="editor-header">
             <h1>{productName}</h1>
+            <ProjectMenu persistence={persistence} />
             <button
               type="button"
               aria-expanded={settingsOpen}

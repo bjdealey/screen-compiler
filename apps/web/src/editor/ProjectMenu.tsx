@@ -1,0 +1,239 @@
+import { useCallback, useEffect, useId, useRef, useState, type ChangeEvent } from 'react';
+import type { Persistence } from '../project/persistence.ts';
+import {
+  newProject,
+  openProjectFile,
+  projectDownload,
+  saveTextFile,
+} from '../project/projectFileActions.ts';
+import { useEditorStore, useReadOnly } from './EditorContext.tsx';
+
+export interface ProjectMenuProps {
+  /** Where the project and when it was last downloaded are kept. Without it nothing is stored. */
+  persistence?: Persistence;
+  /** Hands a file to the browser to save. Tests inject one. */
+  saveFile?: (fileName: string, text: string) => void;
+  /** The time to record for a download. */
+  now?: () => Date;
+}
+
+type Confirming = 'open' | 'new' | null;
+type Notice = { kind: 'done' | 'error'; messages: string[] } | null;
+
+/** When the project was last downloaded, kept up to date, and a way to set it. */
+function useLastDownloaded(persistence: Persistence | undefined) {
+  const [at, setAt] = useState<string | null>(null);
+  useEffect(() => {
+    if (!persistence) return;
+    let live = true;
+    void persistence.meta.readLastDownloadedAt().then((saved) => {
+      if (live) setAt((current) => current ?? saved);
+    });
+    return () => {
+      live = false;
+    };
+  }, [persistence]);
+  return [at, setAt] as const;
+}
+
+/**
+ * The project menu: download the project as a file, open one (replacing the project), or start a
+ * new one (clearing the browser's copy). Opening and starting new ask first. It is disabled in a
+ * tab that may not edit.
+ */
+export function ProjectMenu({
+  persistence,
+  saveFile = saveTextFile,
+  now = () => new Date(),
+}: ProjectMenuProps) {
+  const store = useEditorStore();
+  const readOnly = useReadOnly();
+  const readOnlyRef = useRef(readOnly);
+  readOnlyRef.current = readOnly;
+  const menuId = useId();
+  const noticeId = useId();
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [open, setOpen] = useState(false);
+  const [confirming, setConfirming] = useState<Confirming>(null);
+  const [notice, setNotice] = useState<Notice>(null);
+  const [busy, setBusy] = useState(false);
+  const [lastDownloadedAt, setLastDownloadedAt] = useLastDownloaded(persistence);
+
+  const close = useCallback(() => {
+    setOpen(false);
+    setConfirming(null);
+  }, []);
+
+  // A tab that stops being the editing one closes the menu at once.
+  useEffect(() => {
+    if (readOnly) close();
+  }, [readOnly, close]);
+
+  const download = async () => {
+    if (readOnlyRef.current) return;
+    close();
+    const { fileName, text } = projectDownload(store.getState().project);
+    try {
+      saveFile(fileName, text);
+    } catch {
+      setNotice({ kind: 'error', messages: ['The project could not be downloaded.'] });
+      return;
+    }
+    const at = now().toISOString();
+    setLastDownloadedAt(at);
+    setNotice({ kind: 'done', messages: [`Downloaded ${fileName}.`] });
+    await persistence?.meta.writeLastDownloadedAt(at);
+  };
+
+  const chooseFile = () => {
+    setConfirming(null);
+    fileInput.current?.click();
+  };
+
+  const opened = async (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file || readOnlyRef.current) return;
+    setBusy(true);
+    try {
+      const result = await openProjectFile(file);
+      // The tab may have lost the editing lock while the file was read.
+      if (readOnlyRef.current) return;
+      if (!result.ok) {
+        setNotice({ kind: 'error', messages: result.messages });
+        return;
+      }
+      store.setAnalysis(null);
+      store.replaceProject(result.project);
+      close();
+      setNotice({ kind: 'done', messages: [`Opened ${file.name}.`] });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const startNew = async () => {
+    if (readOnlyRef.current) return;
+    setBusy(true);
+    try {
+      const project = newProject();
+      await persistence?.storage.startNew(project);
+      await persistence?.meta.writeLastDownloadedAt(null);
+      if (readOnlyRef.current) return;
+      setLastDownloadedAt(null);
+      store.setAnalysis(null);
+      store.replaceProject(project);
+      close();
+      setNotice({ kind: 'done', messages: ['Started a new project.'] });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const downloaded = lastDownloadedAt ? new Date(lastDownloadedAt) : null;
+
+  return (
+    <div
+      className="project-menu"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') close();
+      }}
+    >
+      <button
+        type="button"
+        aria-expanded={open && !readOnly}
+        aria-controls={menuId}
+        disabled={readOnly}
+        onClick={() => {
+          setOpen((current) => !current);
+          setConfirming(null);
+        }}
+      >
+        Project
+      </button>
+      {open && !readOnly ? (
+        <div id={menuId} className="project-menu-list" role="group" aria-label="Project">
+          <button type="button" disabled={busy} onClick={() => void download()}>
+            Download project
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            aria-expanded={confirming === 'open'}
+            onClick={() => setConfirming('open')}
+          >
+            Open project…
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            aria-expanded={confirming === 'new'}
+            onClick={() => setConfirming('new')}
+          >
+            New project
+          </button>
+          {confirming === 'open' ? (
+            <div role="alertdialog" aria-label="Open project" className="project-menu-confirm">
+              <p>
+                Opening a project replaces the project in this editor, and undo can’t bring it back.
+                Download it first if you want to keep it.
+              </p>
+              <button type="button" onClick={chooseFile}>
+                Choose a file to open
+              </button>
+              <button type="button" onClick={() => setConfirming(null)}>
+                Cancel
+              </button>
+            </div>
+          ) : null}
+          {confirming === 'new' ? (
+            <div role="alertdialog" aria-label="New project" className="project-menu-confirm">
+              <p>
+                A new project clears the copy saved in this browser, and undo can’t bring it back.
+                Download the project first if you want to keep it.
+              </p>
+              <button type="button" disabled={busy} onClick={() => void startNew()}>
+                Start a new project
+              </button>
+              <button type="button" onClick={() => setConfirming(null)}>
+                Cancel
+              </button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      <input
+        ref={fileInput}
+        type="file"
+        accept=".json,application/json"
+        aria-label="Project file"
+        hidden
+        tabIndex={-1}
+        onChange={(event) => void opened(event)}
+      />
+      <small className="project-menu-status" data-status="last-downloaded">
+        {downloaded ? (
+          <>
+            Last downloaded{' '}
+            <time dateTime={lastDownloadedAt ?? undefined}>{downloaded.toLocaleString()}</time>.
+          </>
+        ) : (
+          'Not downloaded yet.'
+        )}{' '}
+        Clearing this site’s data in the browser deletes a project that hasn’t been downloaded.
+      </small>
+      {notice ? (
+        <div
+          id={noticeId}
+          role={notice.kind === 'error' ? 'alert' : 'status'}
+          className={notice.kind === 'error' ? 'project-menu-error' : 'project-menu-notice'}
+        >
+          {notice.messages.map((message) => (
+            <p key={message}>{message}</p>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}

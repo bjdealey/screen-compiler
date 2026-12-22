@@ -15,6 +15,7 @@ export const DB_VERSION = 1;
 export const STORE_NAME = 'kv';
 export const PROJECT_KEY = 'project';
 export const ANALYSIS_KEY = 'analysis';
+export const META_KEY = 'meta';
 /** A change is saved within this many ms: writes are at most this often apart. */
 export const SAVE_INTERVAL_MS = 500;
 
@@ -277,6 +278,39 @@ export function createProjectStorage(options: ProjectStorageOptions): ProjectSto
 /** `<slug of project name>.screens.json`, for downloading the project. */
 export function projectFileName(project: Project): string {
   return `${slugify(project.name)}.screens.json`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The meta record
+
+export interface MetaStorage {
+  /** When the project was last downloaded (an ISO time), or null. A record that can't be read is null. */
+  readLastDownloadedAt: () => Promise<string | null>;
+  /** Records the time, or clears it with null. Returns false when the write failed. */
+  writeLastDownloadedAt: (at: string | null) => Promise<boolean>;
+}
+
+export function createMetaStorage(store: KeyValueStore): MetaStorage {
+  return {
+    async readLastDownloadedAt() {
+      try {
+        const record = await store.get(META_KEY);
+        if (typeof record !== 'object' || record === null) return null;
+        const at = (record as { lastDownloadedAt?: unknown }).lastDownloadedAt;
+        return typeof at === 'string' && !Number.isNaN(Date.parse(at)) ? at : null;
+      } catch {
+        return null;
+      }
+    },
+    async writeLastDownloadedAt(at) {
+      try {
+        await store.set(META_KEY, { lastDownloadedAt: at });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------------------------

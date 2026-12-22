@@ -102,7 +102,8 @@ A screen is a tree. Its root is a group.
   stretch), justify (start, center, end, space-between), and wrap (on or off). Groups nest.
 - **Component instance:** a component and its prop values. When the component takes
   `children`, the instance holds an ordered list of child nodes, or text.
-- Every node can be set to **grow** (`flex: 1`).
+- Every node can be set to **grow** (`flex: 1`). A growing component instance is wrapped in a
+  `<div>` that grows, because a component may not take a `style` prop.
 
 A group exports as a `<div>` with inline flex styles. The editor's preview builds those styles
 with the same function the export uses (in `packages/shared`).
@@ -197,7 +198,8 @@ One Railway service serves everything: the template's `apps/api` serves the buil
     source.
   - Only `/preview.html` may evaluate code (`unsafe-eval` in its Content Security Policy).
     The editor's policy forbids it.
-- The API parses, compiles and type-checks uploaded code. It never runs it. Request sizes and
+- The API parses, compiles and type-checks uploaded code in worker threads, so a job can be
+  stopped at its time limit. It never runs the code. Request sizes and
   rates are limited (see `CONSTRAINTS.md`), because the address is public and there's no
   sign-in.
 - Sentry gets the editor's and the API's own errors. Errors thrown by uploaded components
@@ -223,7 +225,9 @@ Added for this product, each recorded in an ADR:
 - **`prettier`** at runtime in `apps/api`, to format exports.
 - **`@tailwindcss/browser`** in `apps/web`, self-hosted, loaded into the preview frame only
   when the project uses Tailwind.
-- **`idb`** (or plain IndexedDB) in `apps/web` for storage.
+- **`zod`** in `packages/shared`: a schema for every request body, project file and
+  `postMessage`.
+- **`idb`** in `apps/web`, a small wrapper around IndexedDB, for storage.
 
 ## Commands
 

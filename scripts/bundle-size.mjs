@@ -1,12 +1,15 @@
 // @ts-check
 // Fails when the built editor's JavaScript is over its gzipped budget (CONSTRAINTS.md):
 //
-// - Editor: the initial JS of `/` (dist/index.html), at most 250 kB.
-// - Preview: the JS of `/preview.html`, at most 150 kB, not counting the Tailwind runtime, which
-//   loads only when a project uses it (it is its own chunk, with "tailwind" in the file name).
+// - Editor: the initial JS of `/` (dist/index.html), at most 250 kB. That is every script and
+//   modulepreload the page names. Nothing is left out.
+// - Preview: all the JS of `/preview.html`, at most 150 kB: the chunks it loads up front and every
+//   chunk it can load later with a dynamic import, found by walking `imports` and
+//   `dynamicImports` from its entry in Vite's manifest (`build.manifest`). The one exception is
+//   the Tailwind runtime, the chunk built from `@tailwindcss/browser`, which loads only when a
+//   project uses Tailwind.
 //
-// "Initial JS" is every script and modulepreload the page names. Chunks loaded later by a
-// dynamic import aren't. A kB is 1000 bytes. Run after `pnpm build`:
+// A kB is 1000 bytes. Run after `pnpm build`:
 //
 //   node scripts/bundle-size.mjs [apps/web/dist]
 import { existsSync, readFileSync } from 'node:fs';
@@ -17,9 +20,18 @@ import { gzipSync } from 'node:zlib';
 export const KB = 1000;
 export const BUDGETS = [
   { page: 'index.html', label: 'editor (/)', limit: 250 * KB, required: true },
-  { page: 'preview.html', label: 'preview (/preview.html)', limit: 150 * KB, required: false },
+  {
+    page: 'preview.html',
+    label: 'preview (/preview.html)',
+    limit: 150 * KB,
+    required: false,
+    // Count dynamically imported chunks too, and leave out the Tailwind runtime.
+    reachable: true,
+    excludeTailwind: true,
+  },
 ];
-const TAILWIND = /tailwind/i;
+export const MANIFEST = '.vite/manifest.json';
+const TAILWIND_PACKAGE = /(?:^|\/)@tailwindcss\/browser(?:\/|$)/;
 
 /**
  * The JS files an HTML page loads up front, as paths relative to the dist folder.
@@ -41,8 +53,53 @@ export function initialScripts(html) {
   return [...found];
 }
 
-/** @param {string} file */
-export const countsTowardBudget = (file) => !TAILWIND.test(path.basename(file));
+/**
+ * @typedef {{ file: string, src?: string, imports?: string[], dynamicImports?: string[] }} ManifestChunk
+ * @typedef {Record<string, ManifestChunk>} Manifest
+ */
+
+/**
+ * Whether a manifest chunk is the Tailwind runtime, going by the module it was built from.
+ * @param {string} key
+ * @param {ManifestChunk} chunk
+ */
+export const isTailwindRuntime = (key, chunk) =>
+  TAILWIND_PACKAGE.test(chunk.src ?? '') || TAILWIND_PACKAGE.test(key);
+
+/**
+ * The JS files reachable from a manifest entry through static and dynamic imports, split into the
+ * ones to count and the Tailwind runtime chunks (whose own imports aren't followed).
+ * @param {Manifest} manifest
+ * @param {string} entry
+ * @returns {{ files: string[], tailwind: string[], missing: string[] }}
+ */
+export function reachableChunks(manifest, entry) {
+  /** @type {Set<string>} */
+  const files = new Set();
+  /** @type {Set<string>} */
+  const tailwind = new Set();
+  /** @type {Set<string>} */
+  const missing = new Set();
+  /** @type {Set<string>} */
+  const seen = new Set();
+  const visit = (/** @type {string} */ key) => {
+    if (seen.has(key)) return;
+    seen.add(key);
+    const chunk = manifest[key];
+    if (!chunk) {
+      missing.add(key);
+      return;
+    }
+    if (entry !== key && isTailwindRuntime(key, chunk)) {
+      tailwind.add(chunk.file);
+      return;
+    }
+    if (/\.m?js$/i.test(chunk.file)) files.add(chunk.file);
+    for (const next of [...(chunk.imports ?? []), ...(chunk.dynamicImports ?? [])]) visit(next);
+  };
+  visit(entry);
+  return { files: [...files], tailwind: [...tailwind], missing: [...missing] };
+}
 
 /** @param {Uint8Array} content */
 export const gzipBytes = (content) => gzipSync(content, { level: 9 }).length;
@@ -55,7 +112,7 @@ export function check(dist) {
   let ok = true;
   /** @type {string[]} */
   const lines = [];
-  for (const { page, label, limit, required } of BUDGETS) {
+  for (const { page, label, limit, required, ...rule } of BUDGETS) {
     const pagePath = path.join(dist, page);
     if (!existsSync(pagePath)) {
       if (required) {
@@ -66,9 +123,36 @@ export function check(dist) {
       }
       continue;
     }
+    const scripts = new Set(initialScripts(readFileSync(pagePath, 'utf8')));
+    const skipped = new Set();
+    if (rule.reachable) {
+      const manifestPath = path.join(dist, MANIFEST);
+      if (!existsSync(manifestPath)) {
+        ok = false;
+        lines.push(
+          `FAIL ${label}: ${manifestPath} not found. Set build.manifest in vite.config.ts.`,
+        );
+        continue;
+      }
+      /** @type {Manifest} */
+      const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+      if (!manifest[page]) {
+        ok = false;
+        lines.push(`FAIL ${label}: ${page} isn't in ${manifestPath}`);
+        continue;
+      }
+      const found = reachableChunks(manifest, page);
+      for (const key of found.missing) {
+        ok = false;
+        lines.push(`FAIL ${label}: the manifest names ${key}, which isn't in it`);
+      }
+      for (const file of found.files) scripts.add(file);
+      if (rule.excludeTailwind) for (const file of found.tailwind) skipped.add(file);
+      else for (const file of found.tailwind) scripts.add(file);
+    }
     let total = 0;
-    for (const file of initialScripts(readFileSync(pagePath, 'utf8'))) {
-      if (!countsTowardBudget(file)) continue;
+    for (const file of scripts) {
+      if (skipped.has(file)) continue;
       const filePath = path.join(dist, file);
       if (!existsSync(filePath)) {
         ok = false;

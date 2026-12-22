@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
-import { check, countsTowardBudget, initialScripts, KB } from './bundle-size.mjs';
+import { check, initialScripts, isTailwindRuntime, KB, reachableChunks } from './bundle-size.mjs';
 
 describe('initialScripts', () => {
   test('finds scripts and modulepreloads, not stylesheets or other origins', () => {
@@ -18,10 +18,36 @@ describe('initialScripts', () => {
   });
 });
 
-describe('countsTowardBudget', () => {
-  test('leaves out the Tailwind runtime chunk', () => {
-    expect(countsTowardBudget('assets/tailwind-browser-abc.js')).toBe(false);
-    expect(countsTowardBudget('assets/index-abc.js')).toBe(true);
+const TAILWIND_SRC =
+  'node_modules/.pnpm/@tailwindcss+browser@4.1.0/node_modules/@tailwindcss/browser/dist/index.global.js';
+
+describe('isTailwindRuntime', () => {
+  test('goes by the module the chunk was built from, not its file name', () => {
+    expect(isTailwindRuntime('x', { file: 'assets/a.js', src: TAILWIND_SRC })).toBe(true);
+    expect(isTailwindRuntime('x', { file: 'assets/tailwind-merge-abc.js' })).toBe(false);
+    expect(
+      isTailwindRuntime('node_modules/tailwind-merge/index.js', {
+        file: 'assets/tailwind-merge-abc.js',
+        src: 'node_modules/tailwind-merge/index.js',
+      }),
+    ).toBe(false);
+  });
+});
+
+describe('reachableChunks', () => {
+  test('follows static and dynamic imports and sets the Tailwind runtime apart', () => {
+    const manifest = {
+      'preview.html': { file: 'assets/p.js', imports: ['_s'], dynamicImports: ['dyn', 'tw'] },
+      _s: { file: 'assets/s.js' },
+      dyn: { file: 'assets/dyn.js', dynamicImports: ['preview.html'] },
+      tw: { file: 'assets/tw.js', src: TAILWIND_SRC, imports: ['_only-tw'] },
+      '_only-tw': { file: 'assets/only-tw.js' },
+    };
+    expect(reachableChunks(manifest, 'preview.html')).toEqual({
+      files: ['assets/p.js', 'assets/s.js', 'assets/dyn.js'],
+      tailwind: ['assets/tw.js'],
+      missing: [],
+    });
   });
 });
 
@@ -29,6 +55,7 @@ describe('countsTowardBudget', () => {
 function dist(files) {
   const dir = mkdtempSync(path.join(tmpdir(), 'bundle-size-'));
   mkdirSync(path.join(dir, 'assets'));
+  mkdirSync(path.join(dir, '.vite'));
   for (const [name, content] of Object.entries(files)) writeFileSync(path.join(dir, name), content);
   return dir;
 }
@@ -52,22 +79,88 @@ describe('check', () => {
     expect(lines.join('\n')).toMatch(/FAIL editor/);
   });
 
-  test('fails a preview over 150 kB, but not for the Tailwind runtime', () => {
-    const base = { 'index.html': page('a.js'), 'assets/a.js': 'x' };
-    const heavy = dist({
-      ...base,
-      'preview.html': page('p.js'),
-      'assets/p.js': randomBytes(151 * KB),
+  test('counts a Tailwind-named chunk the editor loads', () => {
+    const dir = dist({
+      'index.html': page('a.js', 'tailwind-merge-abc.js'),
+      'assets/a.js': 'x',
+      'assets/tailwind-merge-abc.js': randomBytes(251 * KB),
     });
-    expect(check(heavy).ok).toBe(false);
+    const { ok, lines } = check(dir);
+    expect(ok).toBe(false);
+    expect(lines.join('\n')).toMatch(/FAIL editor/);
+  });
 
-    const withTailwind = dist({
-      ...base,
-      'preview.html': page('p.js', 'tailwind-browser.js'),
-      'assets/p.js': randomBytes(100 * KB),
-      'assets/tailwind-browser.js': randomBytes(300 * KB),
+  describe('preview', () => {
+    /**
+     * @param {Record<string, unknown>} manifest
+     * @param {Record<string, Buffer | string>} chunks
+     */
+    const withPreview = (manifest, chunks) =>
+      dist({
+        'index.html': page('a.js'),
+        'assets/a.js': 'x',
+        'preview.html': page('p.js'),
+        '.vite/manifest.json': JSON.stringify(manifest),
+        ...chunks,
+      });
+    const entry = { file: 'assets/p.js', src: 'preview.html', isEntry: true };
+
+    test('fails over 150 kB of initial JS', () => {
+      const dir = withPreview({ 'preview.html': entry }, { 'assets/p.js': randomBytes(151 * KB) });
+      expect(check(dir).ok).toBe(false);
     });
-    expect(check(withTailwind).ok).toBe(true);
+
+    test('counts a chunk the preview loads with a dynamic import', () => {
+      const manifest = {
+        'preview.html': { ...entry, dynamicImports: ['src/loader.ts'] },
+        'src/loader.ts': { file: 'assets/loader.js', src: 'src/loader.ts' },
+      };
+      const dir = withPreview(manifest, {
+        'assets/p.js': randomBytes(10 * KB),
+        'assets/loader.js': randomBytes(151 * KB),
+      });
+      const { ok, lines } = check(dir);
+      expect(ok).toBe(false);
+      expect(lines.join('\n')).toMatch(/FAIL preview/);
+    });
+
+    test('passes when that chunk is the Tailwind runtime', () => {
+      const manifest = {
+        'preview.html': { ...entry, dynamicImports: [TAILWIND_SRC] },
+        [TAILWIND_SRC]: { file: 'assets/tw.js', src: TAILWIND_SRC },
+      };
+      const dir = withPreview(manifest, {
+        'assets/p.js': randomBytes(100 * KB),
+        'assets/tw.js': randomBytes(300 * KB),
+      });
+      expect(check(dir).ok).toBe(true);
+    });
+
+    test('does not exempt a chunk just for having "tailwind" in its name', () => {
+      const manifest = {
+        'preview.html': { ...entry, dynamicImports: ['node_modules/tailwind-merge/index.js'] },
+        'node_modules/tailwind-merge/index.js': {
+          file: 'assets/tailwind-merge-abc.js',
+          src: 'node_modules/tailwind-merge/index.js',
+        },
+      };
+      const dir = withPreview(manifest, {
+        'assets/p.js': 'x',
+        'assets/tailwind-merge-abc.js': randomBytes(151 * KB),
+      });
+      expect(check(dir).ok).toBe(false);
+    });
+
+    test('fails when the manifest is missing or lacks the preview', () => {
+      const noManifest = dist({
+        'index.html': page('a.js'),
+        'assets/a.js': 'x',
+        'preview.html': page('p.js'),
+        'assets/p.js': 'x',
+      });
+      expect(check(noManifest).ok).toBe(false);
+      expect(check(withPreview({}, { 'assets/p.js': 'x' })).ok).toBe(false);
+    });
   });
 
   test('fails when the editor was not built, or a script is missing', () => {

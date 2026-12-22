@@ -9,7 +9,8 @@ const current = release();
 
 export default defineConfig({
   plugins: [react()],
-  build: { sourcemap: 'hidden' },
+  // The manifest lets scripts/bundle-size.mjs follow every chunk /preview.html can load.
+  build: { sourcemap: 'hidden', manifest: true },
   define: {
     __RELEASE__: JSON.stringify(current.sha),
     __ENVIRONMENT__: JSON.stringify(current.environment),

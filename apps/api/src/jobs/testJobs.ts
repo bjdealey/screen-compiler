@@ -31,9 +31,25 @@ export const handlers: JobHandlers = {
     await waitAsync(flag, 0, 0).value;
     return 'open';
   },
-  /** The deliberately slow fixture: a synchronous loop that never gives the thread back. */
-  slow: () => {
-    for (;;);
+  /**
+   * The deliberately slow fixture: a synchronous loop that never gives the thread back. When the
+   * payload has a `heartbeat` buffer, each turn of the loop adds 1 to its first slot, so a test
+   * can tell whether the loop is still running.
+   */
+  slow: (payload) => {
+    const buffer = (payload as { heartbeat?: SharedArrayBuffer } | null)?.heartbeat;
+    const beat = buffer ? new Int32Array(buffer) : undefined;
+    for (;;) if (beat) Atomics.add(beat, 0, 1);
+  },
+  /**
+   * Returns at once but leaves a timer running that adds 1 to the first slot of the payload's
+   * `heartbeat` buffer every 5 ms, so a test can tell whether the worker is still alive.
+   */
+  linger: (payload) => {
+    const beat = new Int32Array((payload as { heartbeat: SharedArrayBuffer }).heartbeat);
+    Atomics.add(beat, 0, 1);
+    setInterval(() => Atomics.add(beat, 0, 1), 5);
+    return 'returned';
   },
   /** Grows the heap until the worker's limit stops it. */
   memory: () => {

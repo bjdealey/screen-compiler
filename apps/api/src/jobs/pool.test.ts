@@ -34,6 +34,15 @@ function gate() {
   };
 }
 
+/** A counter a worker can bump from inside a job, and the test can read. */
+function heartbeat() {
+  const counter = new Int32Array(new SharedArrayBuffer(4));
+  return {
+    payload: { heartbeat: counter.buffer },
+    read: () => Atomics.load(counter, 0),
+  };
+}
+
 async function failure(promise: Promise<unknown>): Promise<ApiFailure> {
   const error = await promise.then(
     () => undefined,
@@ -271,6 +280,32 @@ describe('a loss never grows the pool past its size', () => {
     await sleep(200);
     expect(pool.spawned).toBe(3);
     expect(pool.workers).toBe(2);
+  });
+});
+
+describe('stopping workers', () => {
+  test('a job stopped for its time is really stopped: its loop stops running', async () => {
+    const pool = makePool({ size: 1, timeoutMs: 300 });
+    const beat = heartbeat();
+    const stopped = await failure(pool.run('a', 'slow', beat.payload));
+    expect(stopped.details).toEqual({ reason: 'time' });
+    // The loop ran, so the counter moved; a stopped worker leaves it where it is.
+    expect(beat.read()).toBeGreaterThan(0);
+    await sleep(100);
+    const settled = beat.read();
+    await sleep(200);
+    expect(beat.read()).toBe(settled);
+  });
+
+  test('a worker that finished its job is terminated, so what it left running stops', async () => {
+    const pool = makePool({ size: 1 });
+    const beat = heartbeat();
+    await expect(pool.run('a', 'linger', beat.payload)).resolves.toBe('returned');
+    expect(beat.read()).toBeGreaterThan(0);
+    await sleep(100);
+    const settled = beat.read();
+    await sleep(200);
+    expect(beat.read()).toBe(settled);
   });
 });
 

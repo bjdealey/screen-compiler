@@ -358,6 +358,60 @@ describe('a frame that navigates itself', () => {
     expect(posts(second).mock.calls[1]?.[0]).toMatchObject({ screen: { name: 'Latest' } });
   });
 
+  test('is not replaced again when its replacement navigates after its automatic render', () => {
+    const onReset = vi.fn();
+    setup({ onReset });
+    controller.load(payload);
+    controller.render(screen(), 'edit');
+    const first = current();
+    first.dispatchEvent(new Event('load'));
+    say(first, ready);
+    first.dispatchEvent(new Event('load')); // navigated: replaced
+    const second = current();
+    second.dispatchEvent(new Event('load'));
+    say(second, ready);
+    expect(sentTypes(second)).toEqual(['load', 'render']);
+    second.dispatchEvent(new Event('load')); // navigated again, with nothing edited
+    expect(frames()).toHaveLength(0);
+    expect(onReset).toHaveBeenCalledTimes(2);
+    expect(onReset).toHaveBeenLastCalledWith(RESET_MESSAGE);
+  });
+
+  test('is tried again after an edit, and once more after a new analysis', () => {
+    setup();
+    controller.load(payload);
+    controller.render(screen(), 'edit');
+    const first = current();
+    first.dispatchEvent(new Event('load'));
+    first.dispatchEvent(new Event('load'));
+    current().dispatchEvent(new Event('load'));
+    current().dispatchEvent(new Event('load'));
+    expect(frames()).toHaveLength(0);
+
+    controller.render(screen('Edited'), 'edit'); // the owner edited
+    const third = current();
+    third.dispatchEvent(new Event('load'));
+    third.dispatchEvent(new Event('load'));
+    expect(frames()).toHaveLength(0); // gave up again without a loop
+
+    controller.load(payload); // a new analysis starts afresh
+    const fresh = current();
+    fresh.dispatchEvent(new Event('load'));
+    fresh.dispatchEvent(new Event('load'));
+    expect(current()).not.toBe(fresh); // replaced once more
+  });
+
+  test('forgets the screen on clearScreen, so a later frame gets load and no render', () => {
+    setup();
+    controller.load(payload);
+    controller.render(screen(), 'edit');
+    controller.clearScreen();
+    controller.load(payload);
+    const frame = current();
+    say(frame, ready);
+    expect(sentTypes(frame)).toEqual(['load']);
+  });
+
   test('is not counted from the load events of an earlier frame', () => {
     const onReset = vi.fn();
     setup({ onReset });
@@ -370,6 +424,22 @@ describe('a frame that navigates itself', () => {
     first.dispatchEvent(new Event('load')); // removed: nothing happens
     expect(onReset).not.toHaveBeenCalled();
     expect(current()).toBe(second);
+  });
+});
+
+describe('renders', () => {
+  test('are reported as they are posted, with their revision', () => {
+    const onRender = vi.fn();
+    setup({ onRender });
+    controller.load(payload);
+    const frame = current();
+    controller.render(screen(), 'edit');
+    expect(onRender).not.toHaveBeenCalled(); // not ready yet
+    say(frame, ready);
+    controller.render(screen('Two'), 'edit');
+    expect(onRender).toHaveBeenCalledTimes(2);
+    const revisions = onRender.mock.calls.map((c) => c[0] as number) as [number, number];
+    expect(revisions[1]).toBe(revisions[0] + 1);
   });
 });
 

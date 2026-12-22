@@ -129,6 +129,40 @@ describe('PreviewFrame', () => {
     expect(screen.queryByText('boom')).toBeNull();
   });
 
+  test('drops a render error once the next render is posted', () => {
+    const store = setup();
+    act(() => store.setAnalysis(analysis()));
+    const target = frame();
+    vi.spyOn(target.contentWindow as Window, 'postMessage').mockImplementation(() => {});
+    tell(target, { type: 'ready', protocol: 1 });
+    tell(target, { type: 'renderError', protocol: 1, nodeId: 'n1', message: 'boom' });
+    expect(screen.getByText('boom')).toBeTruthy();
+    act(() => void store.createScreen('Other'));
+    tell(target, {
+      type: 'rendered',
+      protocol: 1,
+      revision: 2,
+      scroll: { x: 0, y: 0, width: 1, height: 1 },
+      rects: [],
+    });
+    expect(screen.queryByText('boom')).toBeNull();
+  });
+
+  test('forgets the screen when the last one is deleted', () => {
+    const store = setup();
+    const id = store.getState().currentScreenId as string;
+    act(() => store.setAnalysis(analysis()));
+    act(() => store.deleteScreen(id));
+    expect(store.getState().project.screens).toHaveLength(0);
+    act(() => store.setAnalysis(analysis()));
+    const target = frame();
+    const post = vi
+      .spyOn(target.contentWindow as Window, 'postMessage')
+      .mockImplementation(() => {});
+    tell(target, { type: 'ready', protocol: 1 });
+    expect(post.mock.calls.map((c) => (c[0] as { type: string }).type)).toEqual(['load']);
+  });
+
   test('replaces a frame that navigates and says so until the next analysis', () => {
     const store = setup();
     act(() => store.setAnalysis(analysis()));

@@ -41,6 +41,8 @@ interface Problems {
   loadErrors: Record<string, string>;
 }
 
+const isEmpty = (record: Record<string, string>) => Object.keys(record).length === 0;
+
 const NO_PROBLEMS: Problems = { reset: null, renderErrors: {}, loadErrors: {} };
 
 /**
@@ -65,6 +67,9 @@ export function PreviewFrame({ mode = 'edit' }: { mode?: ScreenMode }) {
           reason === 'analysis' ? NO_PROBLEMS : { ...NO_PROBLEMS, reset: p.reset },
         ),
       onReset: (message) => setProblems((p) => ({ ...p, reset: message })),
+      // Each render reports its own errors, so the last render's no longer apply.
+      onRender: () =>
+        setProblems((p) => (isEmpty(p.renderErrors) ? p : { ...p, renderErrors: {} })),
       onRenderError: (nodeId, message) =>
         setProblems((p) => ({ ...p, renderErrors: { ...p.renderErrors, [nodeId]: message } })),
       onLoadError: (path, message) =>
@@ -84,6 +89,7 @@ export function PreviewFrame({ mode = 'edit' }: { mode?: ScreenMode }) {
 
   useEffect(() => {
     if (screen) controller.current?.render(screen, mode);
+    else controller.current?.clearScreen();
   }, [screen, mode]);
 
   const messages = [

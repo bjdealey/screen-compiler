@@ -29,6 +29,8 @@ export interface FrameControllerOptions {
   onReset?: (message: string) => void;
   onRenderError?: (nodeId: string, message: string) => void;
   onLoadError?: (path: string, message: string) => void;
+  /** A render was posted to the frame; errors from earlier renders no longer apply. */
+  onRender?: (revision: number) => void;
   onRendered?: (message: Extract<PreviewToEditor, { type: 'rendered' }>) => void;
 }
 
@@ -37,6 +39,8 @@ export interface FrameController {
   load(payload: LoadPayload): void;
   /** Posts the screen to the frame once it has loaded, and again for any frame made later. */
   render(screen: Screen, mode: ScreenMode): void;
+  /** Forgets the screen: later frames get `load` but no `render`. Posts nothing. */
+  clearScreen(): void;
   /** Removes the frame and forgets the analysis. */
   clear(): void;
   /** Removes the frame and stops listening. */
@@ -58,6 +62,12 @@ export function createFrameController(options: FrameControllerOptions): FrameCon
   let payload: LoadPayload | null = null;
   let latest: { screen: Screen; mode: ScreenMode } | null = null;
   let revision = 0;
+  // Set when a frame was replaced after navigating, until the owner next edits or a new analysis
+  // arrives. If the replacement navigates too, it isn't replaced again, or a component that
+  // navigates on mount would reload the preview forever.
+  let replaced = false;
+  // The frame was removed because its replacement navigated as well.
+  let stopped = false;
 
   function post(target: Frame, message: EditorToPreview): void {
     target.element.contentWindow?.postMessage(message, '*');
@@ -86,7 +96,10 @@ export function createFrameController(options: FrameControllerOptions): FrameCon
       if (frame !== created) return;
       created.loadEvents += 1;
       // One load is the page. A second one means the frame navigated itself.
-      if (created.loadEvents > 1) reset();
+      if (created.loadEvents > 1) {
+        if (replaced) stop();
+        else reset();
+      }
     });
     element.setAttribute('src', PREVIEW_URL);
     frame = created;
@@ -96,13 +109,21 @@ export function createFrameController(options: FrameControllerOptions): FrameCon
   }
 
   function reset(): void {
+    replaced = true;
     create('reset');
+    options.onReset?.(RESET_MESSAGE);
+  }
+
+  function stop(): void {
+    stopped = true;
+    removeFrame();
     options.onReset?.(RESET_MESSAGE);
   }
 
   function postRender(target: Frame): void {
     if (latest === null) return;
     revision += 1;
+    options.onRender?.(revision);
     post(target, {
       type: 'render',
       protocol: PREVIEW_PROTOCOL,
@@ -144,20 +165,36 @@ export function createFrameController(options: FrameControllerOptions): FrameCon
   return {
     load(next) {
       payload = next;
+      replaced = false;
+      stopped = false;
       create('analysis');
     },
     render(screen, mode) {
       latest = { screen, mode };
+      replaced = false;
+      if (stopped && payload !== null) {
+        // An edit may have removed what navigated: try once more, and give up again if it does.
+        stopped = false;
+        replaced = true;
+        create('reset');
+        return;
+      }
       size();
       if (frame !== null && frame.loaded) postRender(frame);
     },
+    clearScreen() {
+      latest = null;
+    },
     clear() {
       payload = null;
+      replaced = false;
+      stopped = false;
       removeFrame();
     },
     dispose() {
       win.removeEventListener('message', onMessage);
       payload = null;
+      stopped = false;
       removeFrame();
     },
   };

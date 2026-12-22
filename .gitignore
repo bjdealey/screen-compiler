@@ -9,6 +9,10 @@ test-results/
 *.log
 .DS_Store
 
+# Written by fixtures/app/build.mjs from fixtures/components and fixtures/screens
+fixtures/app/src/components/
+fixtures/app/src/screens/
+
 # Secrets: only the example file is committed
 .env*
 !.env.example

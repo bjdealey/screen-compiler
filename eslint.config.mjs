@@ -20,6 +20,9 @@ export default tseslint.config(
       '.claude/**',
       // A fixture with a deliberate syntax error, for the analyzer's SOURCE_ERROR.
       'fixtures/components/Broken.tsx',
+      // Written by fixtures/app/build.mjs: copies of the fixtures and their exports.
+      'fixtures/app/src/components/**',
+      'fixtures/app/src/screens/**',
     ],
   },
   js.configs.recommended,

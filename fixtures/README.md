@@ -11,10 +11,24 @@ default components folder, so each file's app path is `src/components/` plus its
 `fixtures/screens` holds screens built from these components, one `Screen` JSON file each
 (`controls`, `cards`, `slots`, `outside-package`). Together they use every component except `Broken`
 and `Schedule`, which can't be exported without type errors. The compile test type-checks each
-screen's export. Later work adds `fixtures/app` (a Vite app for the visual check). `fixtures/` is outside `tsconfig.json`'s `include`.
+screen's export. `fixtures/app` is a small Vite app for the visual check (see below). `fixtures/` is outside `tsconfig.json`'s `include`.
 `fixtures/components/Broken.tsx` has a deliberate syntax error, so ESLint and Prettier ignore it,
 and so does `fixtures/components/styles/tailwind.css` for Prettier (it keeps the double quotes in
 `@import "tailwindcss"`).
+
+## The fixture app
+
+`fixtures/app` is a minimal Vite React app that shows one exported fixture screen, picked by
+`/?screen=<ComponentName>`, such as `/?screen=CardsScreen`. `node fixtures/app/build.mjs` copies
+`fixtures/components` to `fixtures/app/src/components`, writes each fixture screen's export (the
+file `/api/export` writes) to `fixtures/app/src/screens`, and builds them with Vite into
+`fixtures/app/dist`. Both source folders and `dist` are ignored by git, ESLint and Prettier. The app imports the
+fixtures' global CSS and Tailwind stylesheet the way an owner's app would.
+
+`e2e/parity.spec.ts` builds the app and compares each screen's screenshot with the editor's clean
+preview at the same frame size (at most 0.1% of pixels may differ). The `outside-package` screen
+isn't compared: its preview draws a placeholder for `clsx`, which the markup parity test covers
+with a stand-in.
 
 ## How to read the tables
 

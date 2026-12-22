@@ -1,1 +1,10 @@
-Playwright end-to-end tests (`*.spec.ts`). Run with `pnpm e2e`; set `E2E_BASE_URL` to test a deployed environment.
+Playwright end-to-end tests (`*.spec.ts`). Run with `pnpm e2e`.
+
+- Without `E2E_BASE_URL`, `playwright.config.ts` builds the product (`pnpm build`), starts it
+  (`node apps/api/src/index.ts`) and waits for `/healthz`. CI runs `pnpm e2e --grep-invert @verify`.
+- With `E2E_BASE_URL` set, the tests run against that deployed environment (staging or a preview).
+- Specs tagged `@verify` (timing and accessibility) are skipped in CI and run by Verify on staging.
+- `parity.spec.ts` is the visual parity check: each fixture screen's export, built into
+  `fixtures/app`, against the editor's clean preview. It answers the editor's `/api/analyze`
+  requests with the analyzer run in the test (`support/analyzeRoute.ts`), so it doesn't depend on
+  that endpoint. `support/pixels.ts` does the comparison with `pixelmatch`.

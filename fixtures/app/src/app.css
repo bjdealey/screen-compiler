@@ -1,0 +1,4 @@
+/* The app's own stylesheet: Tailwind with the fixture's theme. src/components is written by
+   build.mjs and is ignored by git, which Tailwind would skip, so its classes are named here. */
+@import './components/styles/tailwind.css';
+@source './components';

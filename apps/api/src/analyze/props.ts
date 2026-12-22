@@ -14,6 +14,18 @@ import { buildTypeDefault } from './typeDefaults.ts';
 const UNWRITABLE_GLOBALS = new Set(['Date', 'Map', 'Set']);
 /** Standard types that are searched: arrays, and the anonymous types of mapped types like Record. */
 const SEARCHED_LIBRARY_TYPES = new Set(['Array', 'ReadonlyArray', '__type', '__object']);
+/**
+ * The longest description and type text the analysis answers with. Every component that shares
+ * a props type repeats them, so an uncapped one is multiplied by the number of components.
+ */
+export const MAX_DESCRIPTION_LENGTH = 2_000;
+export const MAX_TYPE_TEXT_LENGTH = 1_000;
+
+/** `text`, cut short with an ellipsis when it's longer than `max`. */
+export function truncate(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max)}…` : text;
+}
+
 /** How deep an object's properties are searched for values that can't be written. */
 const MAX_DEPTH = 6;
 
@@ -393,10 +405,13 @@ export function readProps(
       ...(options === undefined ? {} : { options }),
       ...(parameterDefault === undefined ? {} : { default: parameterDefault }),
       ...(typeDefault === undefined ? {} : { typeDefault }),
-      ...(description === '' ? {} : { description }),
-      typeText: collapse(
-        typeNode?.getText() ??
-          checker.typeToString(type, undefined, ts.TypeFormatFlags.NoTruncation),
+      ...(description === '' ? {} : { description: truncate(description, MAX_DESCRIPTION_LENGTH) }),
+      typeText: truncate(
+        collapse(
+          typeNode?.getText() ??
+            checker.typeToString(type, undefined, ts.TypeFormatFlags.NoTruncation),
+        ),
+        MAX_TYPE_TEXT_LENGTH,
       ),
     });
   }

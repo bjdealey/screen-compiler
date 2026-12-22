@@ -9,6 +9,7 @@ import {
   type WorkerMessage,
 } from './run.ts';
 import { handlers as apiHandlers } from './handlers.ts';
+import { serializeWithin } from './result.ts';
 import { handlers as testHandlers } from './testJobs.ts';
 
 const handlers: JobHandlers = {
@@ -80,6 +81,21 @@ describe('runJob', () => {
       id: 6,
       ok: false,
       message: JOB_FAILED,
+    });
+  });
+});
+
+describe('runJob with an answer too large to send', () => {
+  test('says so, so that it gets its own answer', async () => {
+    const tooLarge: JobHandlers = {
+      big: () => serializeWithin('too long', 1),
+    };
+
+    await expect(runJob(tooLarge, { id: 8, kind: 'big', payload: null })).resolves.toEqual({
+      id: 8,
+      ok: false,
+      message: JOB_FAILED,
+      tooLarge: true,
     });
   });
 });

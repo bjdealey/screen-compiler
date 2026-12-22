@@ -12,6 +12,7 @@ import {
   DEFAULT_LIMITS,
   RateLimiter,
   checkFileLimits,
+  checkListLimits,
   clientKey,
   isJsonContentType,
   readBodyText,
@@ -172,6 +173,7 @@ export function createApp({
       c.set('bodyBytes', Buffer.byteLength(text));
       c.set('fileCount', countFiles(body));
       checkFileLimits(body, effective);
+      checkListLimits(body);
       c.set('body', body);
     }
     await next();

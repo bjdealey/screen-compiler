@@ -462,3 +462,31 @@ describe('parameter defaults', () => {
     });
   });
 });
+
+// Components that share a props type each repeat its texts, so long ones are cut short.
+describe('very long texts', () => {
+  const long = 'x'.repeat(5_000);
+  const component = analyze({
+    'src/Long.tsx': [
+      `/** ${long} */`,
+      'export function Long(props: {',
+      `  /** ${long} */`,
+      `  mode?: '${long}' | 'short';`,
+      '}) {',
+      '  return <div />;',
+      '}',
+      '',
+    ].join('\n'),
+  }).get('Long');
+
+  it('cuts the component’s and the prop’s descriptions at 2,000 characters', () => {
+    const cut = `${'x'.repeat(2_000)}…`;
+    expect(component?.description).toBe(cut);
+    expect(component?.props[0]?.description).toBe(cut);
+  });
+
+  it('cuts the type text at 1,000 characters, and leaves the options whole', () => {
+    expect(component?.props[0]?.typeText).toBe(`'${'x'.repeat(999)}…`);
+    expect(component?.props[0]?.options).toEqual([long, 'short']);
+  });
+});

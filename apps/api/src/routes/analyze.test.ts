@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import {
   CONTRACT_HEADER,
   CONTRACT_VERSION,
+  LIMITS,
   analyzeResponseSchema,
   type AnalyzeRequest,
   type AnalyzeResponse,
@@ -279,6 +280,7 @@ describe('POST /api/analyze at the pool’s limits', () => {
     ['time', 'slow', { timeoutMs: 200 }],
     ['memory', 'memory', { heapMb: 32 }],
     ['crash', 'crash', {}],
+    ['memory', 'tooLarge', {}],
   ])(
     'a job stopped for %s gets 503 WORK_LIMIT_EXCEEDED',
     async (reason, kind, options) => {
@@ -301,6 +303,84 @@ describe('POST /api/analyze at the pool’s limits', () => {
 
     expect(res.status).toBe(503);
     expect((await errorOf(res)).details).toEqual({ reason: 'time' });
+  }, 20_000);
+});
+
+describe('POST /api/analyze on requests made to exhaust the server', () => {
+  /** A body just under the size limit, with one list full of entries the schema refuses. */
+  const flooded = (list: 'files' | 'assetPaths' | 'aliases', entry: string) => {
+    const count = Math.floor((LIMITS.maxBodyBytes - 1_000) / (entry.length + 1));
+    const lists = { files: '[]', assetPaths: '[]', aliases: '[]' };
+    lists[list] = `[${`${entry},`.repeat(count - 1)}${entry}]`;
+    return `{"files":${lists.files},"assetPaths":${lists.assetPaths},"aliases":${lists.aliases}}`;
+  };
+
+  test.each([
+    ['files', '{}', LIMITS.maxTextFiles],
+    ['assetPaths', '0', LIMITS.maxAssetPaths],
+    ['aliases', '{}', LIMITS.maxAliases],
+  ] as const)(
+    'refuses a 5 MB list of invalid %s without validating its entries',
+    async (list, entry, limit) => {
+      const pool = { warm: true, run: vi.fn() };
+
+      const res = await createApp({ release, pool }).request('/api/analyze', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          [CONTRACT_HEADER]: String(CONTRACT_VERSION),
+        },
+        body: flooded(list, entry),
+      });
+
+      expect(res.status).toBe(413);
+      expect((await errorOf(res)).details).toEqual({ limit });
+      expect(pool.run).not.toHaveBeenCalled();
+    },
+  );
+
+  /** One props type in its own file, used by 1,000 one-line components in another. */
+  const sharedProps = (members: string): AnalyzeRequest => ({
+    ...empty,
+    files: [
+      source('src/props.ts', `export interface Props {\n${members}\n}\n`),
+      source(
+        'src/Many.tsx',
+        [
+          "import type { Props } from './props';",
+          ...Array.from(
+            { length: 1_000 },
+            (_, i) => `export function C${i}(props: Props) { return <div />; }`,
+          ),
+        ].join('\n'),
+      ),
+    ],
+  });
+
+  test('cuts short the long texts that every component would repeat', async () => {
+    const long = 'x'.repeat(500_000);
+    const app = createApp({ release, pool: makePool({ size: 1 }) });
+
+    const res = await post(app, sharedProps(`/** ${long} */\nlabel?: string;`));
+
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(Buffer.byteLength(text)).toBeLessThan(4 * 1024 * 1024);
+    const body = analyzeResponseSchema.parse(JSON.parse(text));
+    expect(body.components).toHaveLength(1_000);
+    expect(body.components[0]?.props[0]?.description).toBe(`${'x'.repeat(2_000)}…`);
+  }, 20_000);
+
+  // An enum's options are values, so they can't be cut short.
+  test('answers 503 when the result would still be too large to send', async () => {
+    const app = createApp({ release, pool: makePool({ size: 1 }) });
+
+    const res = await post(app, sharedProps(`size?: '${'x'.repeat(100_000)}' | 'small';`));
+
+    expect(res.status).toBe(503);
+    const error = await errorOf(res);
+    expect(error.code).toBe('WORK_LIMIT_EXCEEDED');
+    expect(error.details).toEqual({ reason: 'memory' });
   }, 20_000);
 });
 

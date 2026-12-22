@@ -13,7 +13,14 @@ import {
   type RealFileSystem,
 } from './host.ts';
 import { compileModules, unresolvedImportProblems, unresolvedImportsOf } from './modules.ts';
-import { findFunctionNode, readProps, unwrap, type ReadProps } from './props.ts';
+import {
+  findFunctionNode,
+  MAX_DESCRIPTION_LENGTH,
+  readProps,
+  truncate,
+  unwrap,
+  type ReadProps,
+} from './props.ts';
 import { isJsxLike } from './reactTypes.ts';
 
 export interface ComponentsResult {
@@ -118,7 +125,7 @@ export function unreadableDiagnostic(path: AppPath): Diagnostic {
 function documentation(checker: ts.TypeChecker, ...symbols: ts.Symbol[]): string | undefined {
   for (const symbol of symbols) {
     const text = ts.displayPartsToString(symbol.getDocumentationComment(checker)).trim();
-    if (text !== '') return text;
+    if (text !== '') return truncate(text, MAX_DESCRIPTION_LENGTH);
   }
   return undefined;
 }

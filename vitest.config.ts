@@ -4,7 +4,11 @@ const testFiles = '**/*.test.{ts,tsx}';
 
 export default defineConfig({
   test: {
-    include: ['{apps,packages}/*/src/**/*.test.{ts,tsx}', 'scripts/*.test.{ts,mjs}'],
+    include: [
+      '{apps,packages}/*/src/**/*.test.{ts,tsx}',
+      'scripts/*.test.{ts,mjs}',
+      'e2e/support/*.test.ts',
+    ],
     passWithNoTests: true,
     coverage: {
       provider: 'v8',

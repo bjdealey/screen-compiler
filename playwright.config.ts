@@ -1,13 +1,31 @@
 import { defineConfig, devices } from '@playwright/test';
 
-// End-to-end tests run against a deployed URL (staging or a preview) or a local server.
+// End-to-end tests run against a deployed URL (staging or a preview) when E2E_BASE_URL is set,
+// and otherwise against a local build of the whole product: the API serving the built editor.
+const external = process.env.E2E_BASE_URL;
+const port = 3000;
+
 export default defineConfig({
   testDir: './e2e',
+  // Not *.test.ts: e2e/support has Vitest unit tests.
+  testMatch: '**/*.spec.ts',
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? 'github' : 'list',
   use: {
-    baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:3000',
+    baseURL: external ?? `http://localhost:${port}`,
     trace: 'retain-on-failure',
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  webServer: external
+    ? undefined
+    : {
+        // The start command Railway runs, after the build it runs. The wait is for /healthz.
+        command: 'pnpm build && node apps/api/src/index.ts',
+        url: `http://localhost:${port}/healthz`,
+        env: { PORT: String(port) },
+        reuseExistingServer: !process.env.CI,
+        timeout: 240_000,
+        stdout: 'pipe',
+        stderr: 'pipe',
+      },
 });

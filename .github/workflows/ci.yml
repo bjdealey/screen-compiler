@@ -38,3 +38,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
       - run: pnpm build
       - run: node scripts/bundle-size.mjs
+      # Playwright runs against a local build, which its config starts. Specs tagged @verify are the
+      # timing and accessibility ones: Verify runs them against staging.
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm e2e --grep-invert @verify

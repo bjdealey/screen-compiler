@@ -1,0 +1,39 @@
+import { resourceLimits, threadId } from 'node:worker_threads';
+import type { JobHandlers } from './worker.ts';
+
+/** Job kinds for the pool's tests: each one misbehaves in one way. */
+export const handlers: JobHandlers = {
+  echo: (payload) => payload,
+  /** Which worker ran this, and the limits it started with. */
+  info: () => ({ threadId, maxOldGenerationSizeMb: resourceLimits.maxOldGenerationSizeMb }),
+  /** Waits until the main thread sets the first slot of a shared buffer. */
+  gate: async (payload) => {
+    const flag = new Int32Array((payload as { gate: SharedArrayBuffer }).gate);
+    // Atomics.waitAsync is ES2024; this project's lib stops at ES2023.
+    const waitAsync = (
+      Atomics as unknown as {
+        waitAsync(
+          array: Int32Array,
+          index: number,
+          value: number,
+        ): { value: Promise<string> | string };
+      }
+    ).waitAsync;
+    await waitAsync(flag, 0, 0).value;
+    return 'open';
+  },
+  /** The deliberately slow fixture: a synchronous loop that never gives the thread back. */
+  slow: () => {
+    for (;;);
+  },
+  /** Grows the heap until the worker's limit stops it. */
+  memory: () => {
+    const hoard: number[][] = [];
+    for (;;) hoard.push(new Array<number>(1_000_000).fill(1));
+  },
+  /** A worker that exits in the middle of a job. */
+  crash: () => process.exit(3),
+  throws: () => {
+    throw new Error('the job failed');
+  },
+};

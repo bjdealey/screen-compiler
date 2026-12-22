@@ -3,12 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { ApiFailure } from '../errors.ts';
-import { WorkerPool, type PoolOptions } from './pool.ts';
+import { backoffMs, WorkerPool, type PoolOptions } from './pool.ts';
 
 const TEST_HANDLERS = new URL('./testJobs.ts', import.meta.url);
 const BROKEN_HANDLERS = new URL('./brokenJobs.ts', import.meta.url);
 const HANGING_HANDLERS = new URL('./hangingJobs.ts', import.meta.url);
 const DYING_HANDLERS = new URL('./dyingJobs.ts', import.meta.url);
+const SLOW_LOAD_HANDLERS = new URL('./slowLoadJobs.ts', import.meta.url);
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -217,7 +218,7 @@ describe('work limits', () => {
   });
 
   test('a stopped worker does not take the other running job with it', async () => {
-    const pool = makePool({ size: 2, timeoutMs: 1_500 });
+    const pool = makePool({ size: 2 });
     const open = gate();
     const other = pool.run('b', 'gate', open.payload);
     await expect.poll(() => pool.load.running).toBe(1);
@@ -239,7 +240,8 @@ describe('work limits', () => {
 describe('a loss never grows the pool past its size', () => {
   const cases = [
     { reason: 'crash', kind: 'crash', options: {} },
-    { reason: 'time', kind: 'slow', options: { timeoutMs: 300 } },
+    // The 3 gate jobs below must stay well inside this limit while the test looks at the pool.
+    { reason: 'time', kind: 'slow', options: { timeoutMs: 1_000 } },
     { reason: 'memory', kind: 'memory', options: {} },
   ] as const;
 
@@ -273,22 +275,62 @@ describe('a loss never grows the pool past its size', () => {
 });
 
 describe('the time limit', () => {
-  test('a finished job leaves no timer behind to stop the next job on a busy pool', async () => {
-    const pool = makePool({ size: 1, timeoutMs: 300 });
+  test('a finished job leaves no timer behind to stop the next job', async () => {
+    const pool = makePool({ size: 1, timeoutMs: 1_000 });
     await expect(pool.run('a', 'echo', 1)).resolves.toBe(1);
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    // The first job's limit would run out 1 s after it was sent, while the next job is still running.
+    await sleep(600);
     const open = gate();
     const job = pool.run('b', 'gate', open.payload);
     await expect.poll(() => pool.load.running).toBe(1);
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await sleep(600);
     open.open();
     await expect(job).resolves.toBe('open');
   });
 
   test('starts when the worker is ready, so loading its modules is not charged to the job', async () => {
-    const pool = makePool({ size: 1, timeoutMs: 1 });
-    // 1 ms is far less than a worker takes to start. A limit counted from dispatch would fire first.
+    // The handlers take 600 ms to load and the limit is 400 ms. A limit counted from when the job
+    // was sent (the pool is still loading) would stop this job; one counted from when the worker
+    // said it was ready lets the echo, which takes a few milliseconds, finish.
+    const pool = makePool({ handlers: SLOW_LOAD_HANDLERS, size: 1, timeoutMs: 400 });
+    expect(pool.warm).toBe(false);
     await expect(pool.run('a', 'echo', 'done')).resolves.toBe('done');
+  });
+
+  test('stops a slow job on a worker that was already ready', async () => {
+    // Production's usual path: the pool keeps workers ready, so the job goes straight to one, and
+    // the limit starts when the job is sent.
+    const pool = makePool({ size: 1, timeoutMs: 300 });
+    await expect.poll(() => pool.warm).toBe(true);
+    const stopped = await failure(pool.run('a', 'slow', null));
+    expect(stopped.status).toBe(503);
+    expect(stopped.code).toBe('WORK_LIMIT_EXCEEDED');
+    expect(stopped.details).toEqual({ reason: 'time' });
+    await expect(pool.run('a', 'echo', 'next')).resolves.toBe('next');
+  });
+});
+
+describe('backoffMs', () => {
+  test('is the base after the first failure, then doubles with each failure', () => {
+    expect([1, 2, 3, 4].map((failures) => backoffMs(failures, 100, 10_000))).toEqual([
+      100, 200, 400, 800,
+    ]);
+  });
+
+  test('never passes its cap', () => {
+    expect([1, 2, 3, 4, 5].map((failures) => backoffMs(failures, 100, 200))).toEqual([
+      100, 200, 200, 200, 200,
+    ]);
+    expect(backoffMs(1, 500, 200)).toBe(200);
+  });
+
+  test('stays at the cap after any number of failures', () => {
+    expect(backoffMs(2_000, 1_000, 30_000)).toBe(30_000);
+    expect(backoffMs(2_000, 0, 30_000)).toBe(0);
+  });
+
+  test('is the base for a count below 1', () => {
+    expect(backoffMs(0, 100, 10_000)).toBe(100);
   });
 });
 
@@ -321,28 +363,32 @@ describe('workers that cannot start', () => {
     expect(pool.spawned).toBe(1);
   });
 
-  test('are tried again after the backoff, which doubles up to its cap', async () => {
+  test('are tried again once the backoff has passed, without a job asking, and the next backoff is longer', async () => {
     const pool = makePool({
       handlers: BROKEN_HANDLERS,
       size: 1,
-      startupBackoffMs: 100,
-      maxBackoffMs: 200,
+      startupBackoffMs: 800,
+      maxBackoffMs: 60_000,
     });
     const attempt = () => pool.run('a', 'echo', null).catch((e: unknown) => e);
     await attempt();
+    const firstFailure = Date.now();
     expect(pool.spawned).toBe(1);
-    await attempt(); // inside the first backoff
+
+    // Far inside the 800 ms backoff: a job fails at once and no worker starts for it.
+    await attempt();
     expect(pool.spawned).toBe(1);
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    await attempt(); // second failure: backoff 200
-    expect(pool.spawned).toBe(2);
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    await attempt(); // still inside it
-    expect(pool.spawned).toBe(2);
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    await attempt(); // third failure: capped at 200
-    expect(pool.spawned).toBe(3);
-  });
+
+    // The backoff ends and the pool starts a worker by itself, which fails in turn. The two
+    // gaps below are lower bounds that hold however slow the machine is: nothing starts early.
+    await expect.poll(() => pool.spawned, { timeout: 10_000 }).toBe(2);
+    const secondSpawn = Date.now();
+    expect(secondSpawn - firstFailure).toBeGreaterThanOrEqual(700);
+
+    // That was the second failure in a row, so this backoff is twice as long.
+    await expect.poll(() => pool.spawned, { timeout: 10_000 }).toBe(3);
+    expect(Date.now() - secondSpawn).toBeGreaterThanOrEqual(1_500);
+  }, 30_000);
 
   test('do not hold the client: it can send again once the failure is reported', async () => {
     const pool = makePool({ handlers: BROKEN_HANDLERS, startupBackoffMs: 50 });
@@ -413,18 +459,18 @@ describe('a worker that never gets ready', () => {
       startupBackoffMs: 50,
       maxBackoffMs: 100,
     });
-    await expect.poll(() => pool.workers, { timeout: 5_000 }).toBe(0);
-    await sleep(150);
-    // Past the backoff the pool tries again, and that attempt is bounded too.
+    // Both are stopped at the deadline, and the pool then starts more by itself.
+    await expect.poll(() => pool.spawned, { timeout: 10_000 }).toBeGreaterThan(2);
+    // A job fails with a plain error: it is not held for ever by a worker that never gets ready.
     const started = Date.now();
     const error = await pool.run('a', 'echo', null).then(
       () => undefined,
       (e: unknown) => e,
     );
     expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(ApiFailure);
     expect(Date.now() - started).toBeLessThan(5_000);
-    expect(pool.spawned).toBeGreaterThan(2);
-  });
+  }, 20_000);
 
   test('the deadline does not stop a worker that got ready in time', async () => {
     const pool = makePool({ size: 1, startupTimeoutMs: 2_000 });
@@ -486,10 +532,12 @@ describe('a pool that has lost workers', () => {
   });
 
   test('starts nothing once it is closed, even with a backoff pending', async () => {
-    const pool = makePool({ handlers: DYING_HANDLERS, size: 1, startupBackoffMs: 200 });
+    // The worker dies about 50 ms after it loads, which starts a 600 ms backoff. The pool is closed
+    // inside it, and still has nothing started once it would have ended.
+    const pool = makePool({ handlers: DYING_HANDLERS, size: 1, startupBackoffMs: 600 });
     await expect.poll(() => pool.workers, { timeout: 5_000 }).toBe(0);
     await pool.close();
-    await sleep(500);
+    await sleep(1_000);
     expect(pool.spawned).toBe(1);
     expect(pool.workers).toBe(0);
   });

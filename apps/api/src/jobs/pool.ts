@@ -51,6 +51,16 @@ interface Slot {
 const WORKER_FILE = new URL('./worker.ts', import.meta.url);
 const DEFAULT_HANDLERS = new URL('./handlers.ts', import.meta.url);
 
+/**
+ * How long no worker is started after the `failures`-th startup failure in a row (1 for the
+ * first): `base`, doubling with each further failure, never more than `cap`.
+ */
+export function backoffMs(failures: number, base: number, cap: number): number {
+  // 2 ** 1024 is Infinity, and 0 * Infinity is NaN: stop doubling well before either.
+  const doublings = Math.min(Math.max(failures - 1, 0), 30);
+  return Math.min(base * 2 ** doublings, cap);
+}
+
 function clientBusy(): ApiFailure {
   return new ApiFailure(
     'CLIENT_BUSY',
@@ -310,11 +320,9 @@ export class WorkerPool {
   /** Counts a failure and stops new workers for a while, doubling each time up to the cap. */
   private noteStartupFailure(): void {
     this.startupFailures += 1;
-    const backoff = Math.min(
-      this.limits.startupBackoffMs * 2 ** (this.startupFailures - 1),
-      this.limits.maxBackoffMs,
-    );
-    this.noSpawnUntil = Date.now() + backoff;
+    this.noSpawnUntil =
+      Date.now() +
+      backoffMs(this.startupFailures, this.limits.startupBackoffMs, this.limits.maxBackoffMs);
     this.scheduleRetry();
   }
 

@@ -297,17 +297,29 @@ test('a difference between the export and the preview is found', async ({ browse
   test.setTimeout(90_000);
   const [first] = screens.filter(({ file }) => !OUTSIDE_PACKAGE_SCREENS.has(file));
   if (first === undefined) throw new Error('no fixture screens');
+  const editor = await newPage(browser, { width: 2200, height: 1400 });
   const app = await newPage(browser, first.screen.frame);
   try {
+    // The same flow as the parity tests above: the preview against the export.
+    const frameElement = await openCleanPreview(editor.page, projectFile, first.screen);
     await app.page.goto(`${appUrl}/?screen=${first.exportName}`);
-    const before = await exportShot(app.page);
-    // What a different layout would do: the whole screen moves 8 px.
+    const shoot = async () => ({
+      expected: await previewShot(frameElement, first.screen.frame),
+      actual: await exportShot(app.page),
+    });
+
+    const before = await compareUntilMatch(shoot);
+    if ('error' in before) throw new Error(before.error);
+    expect(before.comparison.ratio).toBeLessThanOrEqual(MAX_DIFFERING_RATIO);
+
+    // What a different layout would do: the whole exported screen moves 8 px.
     await app.page.addStyleTag({ content: '#root { margin-left: 8px; }' });
-    const after = await exportShot(app.page);
-    const comparison = comparePngs(before, after);
-    expect(comparison.sameSize).toBe(true);
-    expect(comparison.ratio).toBeGreaterThan(MAX_DIFFERING_RATIO);
+    const after = await compareUntilMatch(shoot, 3000);
+    if ('error' in after) throw new Error(after.error);
+    expect(after.comparison.sameSize).toBe(true);
+    expect(after.comparison.ratio).toBeGreaterThan(MAX_DIFFERING_RATIO);
   } finally {
+    await editor.context.close();
     await app.context.close();
   }
 });

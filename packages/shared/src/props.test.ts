@@ -6,7 +6,7 @@ import {
   type ComponentSpec,
   type PropSpec,
   type PropValue,
-} from './index';
+} from './index.ts';
 
 function prop(overrides: Partial<PropSpec> & { name: string }): PropSpec {
   return { required: false, kind: 'string', typeText: 'string', ...overrides };

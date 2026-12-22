@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { slugify } from './index';
+import { slugify } from './index.ts';
 
 describe('slugify', () => {
   it('lower-cases and joins words with dashes', () => {

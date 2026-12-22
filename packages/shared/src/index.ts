@@ -11,11 +11,11 @@ export function slugify(text: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
-export * from './limits';
-export * from './props';
-export * from './api';
-export * from './project';
-export * from './projectFile';
-export * from './messages';
-export * from './paths';
-export * from './layout';
+export * from './limits.ts';
+export * from './props.ts';
+export * from './api.ts';
+export * from './project.ts';
+export * from './projectFile.ts';
+export * from './messages.ts';
+export * from './paths.ts';
+export * from './layout.ts';

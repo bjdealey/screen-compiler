@@ -1,6 +1,6 @@
 import { createElement, Fragment } from 'react';
 import { z } from 'zod';
-import type { ComponentSpec } from './api';
+import type { ComponentSpec } from './api.ts';
 
 export type PropKind =
   | 'string'

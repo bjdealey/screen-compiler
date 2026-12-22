@@ -19,6 +19,7 @@
     "factory:check": "node scripts/factory-check.mjs"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.66.0",
     "@types/node": "^22.20.8",

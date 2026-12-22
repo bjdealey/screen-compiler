@@ -6,7 +6,7 @@ import type { JobMessage, WorkerMessage } from './run.ts';
 export type WorkLimitReason = 'time' | 'memory' | 'crash';
 
 export interface PoolOptions {
-  /** Most jobs running at once. */
+  /** Most jobs running at once, and the number of workers kept ready. */
   size?: number;
   /** Most jobs waiting, across all clients. */
   maxQueued?: number;
@@ -15,8 +15,14 @@ export interface PoolOptions {
   /** Each worker's old-generation heap cap. */
   heapMb?: number;
   /**
-   * After a worker dies before it is ready, no worker is started for this long (doubling on each
-   * further startup failure up to `maxBackoffMs`), and jobs that find no worker fail at once.
+   * A worker that has not said it is ready this long after it was spawned (its handlers module
+   * never finishes loading) is stopped and counts as a startup failure.
+   */
+  startupTimeoutMs?: number;
+  /**
+   * After a worker dies or is stopped before it has done any work, no worker is started for this
+   * long (doubling on each further such failure up to `maxBackoffMs`), and jobs that find no
+   * worker fail at once.
    */
   startupBackoffMs?: number;
   maxBackoffMs?: number;
@@ -37,6 +43,8 @@ interface Slot {
   /** The handlers are loaded and the worker has said so. */
   ready: boolean;
   dead: boolean;
+  /** The startup deadline: set at spawn, cleared when the worker is ready or gone. */
+  startupTimer?: NodeJS.Timeout;
   job?: Queued & { id: number; timer?: NodeJS.Timeout };
 }
 
@@ -78,10 +86,13 @@ function workLimit(reason: WorkLimitReason): ApiFailure {
  * per client. A worker that passes the time limit, runs out of memory or exits fails its job
  * with 503 WORK_LIMIT_EXCEEDED.
  *
- * Each worker runs one job and is then stopped, so no state survives from one client's job to
- * the next. Workers start when a job needs one, never ahead of it. A worker that dies before it
- * is ready is a broken server, not a client's job being too big: its job and the waiting jobs
- * fail with a plain Error (a 500), and no worker is started again until a backoff has passed.
+ * The pool keeps `size` workers started ahead of any job, so a request doesn't pay for loading
+ * the handlers. Each worker runs one job and is then stopped, so no state survives from one
+ * client's job to the next, and a replacement starts at once (an idle one, waiting for the next
+ * job). A worker that dies or hangs before it is ready, or dies without a job, is a broken
+ * server, not a client's job being too big: its job fails with a plain Error (a 500), the
+ * waiting jobs fail when no worker is left, and no worker is started again until a backoff has
+ * passed.
  */
 export class WorkerPool {
   readonly limits: Readonly<Required<Omit<PoolOptions, 'handlers'>>>;
@@ -103,10 +114,12 @@ export class WorkerPool {
       maxQueued: options.maxQueued ?? LIMITS.maxQueuedJobs,
       timeoutMs: options.timeoutMs ?? LIMITS.workLimitMs,
       heapMb: options.heapMb ?? LIMITS.workerHeapMb,
+      startupTimeoutMs: options.startupTimeoutMs ?? 10_000,
       startupBackoffMs: options.startupBackoffMs ?? 1_000,
       maxBackoffMs: options.maxBackoffMs ?? 30_000,
     };
     this.handlers = (options.handlers ?? DEFAULT_HANDLERS).href;
+    this.pump();
   }
 
   /** Jobs running now, and jobs waiting. */
@@ -114,6 +127,18 @@ export class WorkerPool {
     let running = 0;
     for (const slot of this.slots) if (slot.job) running += 1;
     return { running, queued: this.queue.length };
+  }
+
+  /** Workers alive now, ready or still starting. Never more than `size`. */
+  get workers(): number {
+    return this.slots.size;
+  }
+
+  /** True once every one of the `size` workers has loaded its handlers (for /healthz). */
+  get warm(): boolean {
+    if (this.closed || this.slots.size < this.limits.size) return false;
+    for (const slot of this.slots) if (!slot.ready) return false;
+    return true;
   }
 
   /**
@@ -125,9 +150,9 @@ export class WorkerPool {
   run<T = unknown>(clientKey: string, kind: string, payload: unknown): Promise<T> {
     if (this.closed) return Promise.reject(new Error('The worker pool is closed.'));
     if (this.clients.has(clientKey)) return Promise.reject(clientBusy());
-    if (this.load.running >= this.limits.size && this.queue.length >= this.limits.maxQueued) {
-      return Promise.reject(serverBusy());
-    }
+    // However many jobs are running (workers can be missing while they back off), no more than
+    // maxQueued wait.
+    if (this.queue.length >= this.limits.maxQueued) return Promise.reject(serverBusy());
     this.clients.add(clientKey);
     return new Promise<T>((resolve, reject) => {
       this.queue.push({ clientKey, kind, payload, resolve: resolve as Queued['resolve'], reject });
@@ -143,6 +168,7 @@ export class WorkerPool {
     const stopping: Promise<number>[] = [];
     for (const slot of this.slots) {
       slot.dead = true;
+      clearTimeout(slot.startupTimer);
       if (slot.job) {
         clearTimeout(slot.job.timer);
         slot.job.reject(failure);
@@ -155,28 +181,39 @@ export class WorkerPool {
     await Promise.all(stopping);
   }
 
+  /** Brings the pool up to `size` workers, hands waiting jobs to idle ones, fails what can't run. */
   private pump(): void {
+    if (this.closed) return;
+    this.fill();
     while (this.queue.length > 0) {
-      let slot = [...this.slots].find((s) => !s.job && !s.dead);
-      if (!slot && this.slots.size < this.limits.size && Date.now() >= this.noSpawnUntil) {
-        slot = this.spawn();
-      }
-      if (!slot) {
-        // Nothing can ever take these jobs: no worker exists and none may start yet.
-        if (this.slots.size === 0) this.failQueued(startupFailure());
-        return;
-      }
+      const slot = [...this.slots].find((s) => !s.job && !s.dead);
+      if (!slot) break;
       const next = this.queue.shift();
       if (next) this.dispatch(slot, next);
+    }
+    // Nothing can ever take these jobs: no worker exists and none may start yet.
+    if (this.queue.length > 0 && this.slots.size === 0) this.failQueued(startupFailure());
+  }
+
+  /** Starts workers up to `size`, unless a startup failure has put them in backoff. */
+  private fill(): void {
+    while (this.slots.size < this.limits.size && Date.now() >= this.noSpawnUntil) {
+      try {
+        this.spawn();
+      } catch {
+        // The thread could not be created at all.
+        this.noteStartupFailure();
+        return;
+      }
     }
   }
 
   private spawn(): Slot {
-    this.spawned += 1;
     const worker = new Worker(WORKER_FILE, {
       workerData: { handlers: this.handlers },
       resourceLimits: { maxOldGenerationSizeMb: this.limits.heapMb },
     });
+    this.spawned += 1;
     worker.unref(); // an idle worker never keeps the server alive
     const slot: Slot = { worker, ready: false, dead: false };
     worker.on('message', (message: WorkerMessage) => this.onMessage(slot, message));
@@ -184,6 +221,9 @@ export class WorkerPool {
       this.lose(slot, error.code === 'ERR_WORKER_OUT_OF_MEMORY' ? 'memory' : 'crash');
     });
     worker.on('exit', () => this.lose(slot, 'crash'));
+    // A handlers module that never finishes loading would otherwise hold this slot for ever.
+    slot.startupTimer = setTimeout(() => this.lose(slot, 'crash'), this.limits.startupTimeoutMs);
+    slot.startupTimer.unref();
     this.slots.add(slot);
     return slot;
   }
@@ -191,12 +231,20 @@ export class WorkerPool {
   private dispatch(slot: Slot, job: Queued): void {
     slot.job = { ...job, id: this.nextId++ };
     // The time limit counts from when the worker can work, not from when it loaded its modules.
-    if (slot.ready) this.startTimer(slot);
+    if (slot.ready) this.startJobTimer(slot);
     const message: JobMessage = { id: slot.job.id, kind: job.kind, payload: job.payload };
-    slot.worker.postMessage(message);
+    try {
+      slot.worker.postMessage(message);
+    } catch {
+      // The payload can't be sent (it isn't cloneable). The worker is untouched and stays free.
+      clearTimeout(slot.job.timer);
+      slot.job = undefined;
+      this.clients.delete(job.clientKey);
+      job.reject(new Error('The job could not be sent to a worker.'));
+    }
   }
 
-  private startTimer(slot: Slot): void {
+  private startJobTimer(slot: Slot): void {
     if (!slot.job) return;
     slot.job.timer = setTimeout(() => this.lose(slot, 'time'), this.limits.timeoutMs);
   }
@@ -205,9 +253,8 @@ export class WorkerPool {
     if (slot.dead) return;
     if ('ready' in message) {
       slot.ready = true;
-      this.startupFailures = 0;
-      this.noSpawnUntil = 0;
-      this.startTimer(slot);
+      clearTimeout(slot.startupTimer);
+      this.startJobTimer(slot);
       return;
     }
     const job = slot.job;
@@ -215,6 +262,9 @@ export class WorkerPool {
     clearTimeout(job.timer);
     slot.job = undefined;
     this.clients.delete(job.clientKey);
+    // A worker that did a job works: the pool's startup trouble, if any, is over.
+    this.startupFailures = 0;
+    this.noSpawnUntil = 0;
     this.retire(slot);
     if (message.ok) job.resolve(message.result);
     else job.reject(new Error(message.message));
@@ -224,13 +274,14 @@ export class WorkerPool {
   /** Stops a worker that has done its job, so the next job starts with nothing left over. */
   private retire(slot: Slot): void {
     slot.dead = true;
+    clearTimeout(slot.startupTimer);
     this.slots.delete(slot);
     void slot.worker.terminate();
   }
 
   /**
-   * The worker hit a limit or died: fail its job and drop it. The next job that needs a worker
-   * starts one; none is started here, so a worker that dies over and over cannot loop.
+   * The worker hit a limit, died or never got ready: fail its job and drop it. A replacement
+   * starts at once, unless the worker had not done any work (see `noteStartupFailure`).
    */
   private lose(slot: Slot, reason: WorkLimitReason): void {
     if (slot.dead) return;
@@ -241,25 +292,28 @@ export class WorkerPool {
       clearTimeout(job.timer);
       this.clients.delete(job.clientKey);
     }
-    if (!slot.ready) {
-      // Died while starting: the handlers module fails to load, or the thread could not start.
-      this.startupFailures += 1;
-      const backoff = Math.min(
-        this.limits.startupBackoffMs * 2 ** (this.startupFailures - 1),
-        this.limits.maxBackoffMs,
-      );
-      this.noSpawnUntil = Date.now() + backoff;
-      job?.reject(startupFailure());
-      this.failQueued(startupFailure(), true);
+    if (slot.ready && job) {
+      job.reject(workLimit(reason));
     } else {
-      job?.reject(workLimit(reason));
+      // Died or hung while starting (the handlers module fails to load, never finishes loading,
+      // or the thread could not start), or died idle: a broken server, not a client's job.
+      this.noteStartupFailure();
+      job?.reject(startupFailure());
     }
-    if (!this.closed) this.pump();
+    this.pump();
   }
 
-  /** Fails every waiting job, but only when no live worker could still take them. */
-  private failQueued(failure: Error, onlyIfNoWorker = false): void {
-    if (onlyIfNoWorker && this.slots.size > 0) return;
+  /** Counts a failure and stops new workers for a while, doubling each time up to the cap. */
+  private noteStartupFailure(): void {
+    this.startupFailures += 1;
+    const backoff = Math.min(
+      this.limits.startupBackoffMs * 2 ** (this.startupFailures - 1),
+      this.limits.maxBackoffMs,
+    );
+    this.noSpawnUntil = Date.now() + backoff;
+  }
+
+  private failQueued(failure: Error): void {
     for (const queued of this.queue.splice(0)) {
       this.clients.delete(queued.clientKey);
       queued.reject(failure);

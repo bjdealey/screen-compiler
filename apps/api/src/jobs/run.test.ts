@@ -1,6 +1,6 @@
 import { MessageChannel } from 'node:worker_threads';
 import { describe, expect, test } from 'vitest';
-import { runJob, serve, type JobHandlers, type WorkerMessage } from './run.ts';
+import { JOB_FAILED, runJob, serve, type JobHandlers, type WorkerMessage } from './run.ts';
 import { handlers as apiHandlers } from './handlers.ts';
 import { handlers as testHandlers } from './testJobs.ts';
 
@@ -10,6 +10,12 @@ const handlers: JobHandlers = {
   fails: () => {
     throw new Error('the job failed');
   },
+  failsWithInput: (payload) => {
+    const error = new SyntaxError(`unexpected token in ${String(payload)}`);
+    error.name = `SyntaxError(${String(payload)})`;
+    throw error;
+  },
+  uncloneable: () => () => 'not a result',
   failsOddly: () => {
     throw 'not an Error';
   },
@@ -47,19 +53,26 @@ describe('runJob', () => {
     }
   });
 
-  test('a thrown Error reports its message', async () => {
+  test('a thrown Error reports a fixed message, not its own', async () => {
     await expect(runJob(handlers, { id: 5, kind: 'fails', payload: null })).resolves.toEqual({
       id: 5,
       ok: false,
-      message: 'the job failed',
+      message: JOB_FAILED,
     });
   });
 
-  test('anything else thrown reports "failed", never its content', async () => {
+  test('nothing the handler threw crosses: not the message, the name or the input it quotes', async () => {
+    const secret = 'export const secret = 42';
+    const result = await runJob(handlers, { id: 7, kind: 'failsWithInput', payload: secret });
+    expect(result).toEqual({ id: 7, ok: false, message: JOB_FAILED });
+    expect(JSON.stringify(result)).not.toContain('secret');
+  });
+
+  test('anything else thrown reports the same fixed message', async () => {
     await expect(runJob(handlers, { id: 6, kind: 'failsOddly', payload: null })).resolves.toEqual({
       id: 6,
       ok: false,
-      message: 'failed',
+      message: JOB_FAILED,
     });
   });
 });
@@ -81,6 +94,22 @@ describe('serve', () => {
     port1.close();
     port2.close();
   });
+
+  test('a result that cannot be sent is reported as a failed job, not a dead worker', async () => {
+    const { port1, port2 } = new MessageChannel();
+    const next = () =>
+      new Promise<WorkerMessage>((resolve) => {
+        port1.once('message', (message: WorkerMessage) => resolve(message));
+      });
+    const ready = next();
+    serve(port2, handlers);
+    await ready;
+    const answer = next();
+    port1.postMessage({ id: 10, kind: 'uncloneable', payload: null });
+    await expect(answer).resolves.toEqual({ id: 10, ok: false, message: JOB_FAILED });
+    port1.close();
+    port2.close();
+  });
 });
 
 describe('the test job kinds', () => {
@@ -88,7 +117,7 @@ describe('the test job kinds', () => {
     const run = (kind: string, payload: unknown) =>
       runJob(testHandlers, { id: 1, kind, payload }).then((m) => (m.ok ? m.result : m.message));
     await expect(run('echo', { a: 1 })).resolves.toEqual({ a: 1 });
-    await expect(run('throws', null)).resolves.toBe('the job failed');
+    await expect(run('throws', null)).resolves.toBe(JOB_FAILED);
     await expect(run('info', null)).resolves.toEqual({
       threadId: 0,
       maxOldGenerationSizeMb: undefined,

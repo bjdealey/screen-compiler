@@ -45,4 +45,8 @@ export const handlers: JobHandlers = {
   throws: () => {
     throw new Error('the job failed');
   },
+  /** Fails the way a compiler or formatter does: with its input in the message. */
+  throwsInput: (payload) => {
+    throw new TypeError(`unexpected token in ${String(payload)}`);
+  },
 };

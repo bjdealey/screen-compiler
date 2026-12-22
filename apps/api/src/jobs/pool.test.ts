@@ -1,9 +1,16 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { ApiFailure } from '../errors.ts';
 import { WorkerPool, type PoolOptions } from './pool.ts';
 
 const TEST_HANDLERS = new URL('./testJobs.ts', import.meta.url);
 const BROKEN_HANDLERS = new URL('./brokenJobs.ts', import.meta.url);
+const HANGING_HANDLERS = new URL('./hangingJobs.ts', import.meta.url);
+const DYING_HANDLERS = new URL('./dyingJobs.ts', import.meta.url);
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const pools: WorkerPool[] = [];
 function makePool(options: PoolOptions = {}): WorkerPool {
@@ -37,30 +44,55 @@ async function failure(promise: Promise<unknown>): Promise<ApiFailure> {
 
 describe('running jobs', () => {
   test('runs a job in a worker and returns its result', async () => {
-    const pool = makePool();
+    const pool = makePool({ size: 1 });
     await expect(pool.run('a', 'echo', { n: 1 })).resolves.toEqual({ n: 1 });
   });
 
   test('workers start with a 160 MB old-generation limit', async () => {
-    const pool = makePool();
+    const pool = makePool({ size: 1 });
     const info = await pool.run<{ maxOldGenerationSizeMb: number }>('a', 'info', null);
     expect(info.maxOldGenerationSizeMb).toBe(160);
   });
 
-  test('a job that throws rejects with its message and leaves the worker usable', async () => {
+  test('a job that throws rejects, and nothing it threw reaches the error', async () => {
     const pool = makePool({ size: 1 });
-    await expect(pool.run('a', 'throws', null)).rejects.toThrow('the job failed');
+    const error = await pool.run('a', 'throwsInput', 'export const secret = 1').then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(ApiFailure);
+    const { message, name, stack } = error as Error;
+    expect(message).toBe('The job failed.');
+    const everything = `${name}\n${stack ?? ''}`;
+    expect(everything).not.toContain('secret');
+    expect(everything).not.toContain('TypeError');
+    await expect(pool.run('a', 'echo', 'again')).resolves.toBe('again');
+  });
+
+  test('a payload that cannot be sent fails that job alone and frees the worker and the client', async () => {
+    const pool = makePool({ size: 1 });
+    const error = await pool
+      .run('a', 'echo', () => 'secret source')
+      .then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(ApiFailure);
+    expect((error as Error).message).not.toContain('secret');
+    expect(pool.load).toEqual({ running: 0, queued: 0 });
     await expect(pool.run('a', 'echo', 'again')).resolves.toBe('again');
   });
 
   test('an unknown job kind is a plain error', async () => {
-    const pool = makePool();
+    const pool = makePool({ size: 1 });
     await expect(pool.run('a', 'nope', null)).rejects.toThrow('Unknown job kind.');
     await expect(pool.run('a', 'toString', null)).rejects.toThrow('Unknown job kind.');
   });
 
   test('a client can send another job once the first has finished', async () => {
-    const pool = makePool();
+    const pool = makePool({ size: 1 });
     await pool.run('a', 'echo', 1);
     await expect(pool.run('a', 'echo', 2)).resolves.toBe(2);
   });
@@ -222,17 +254,21 @@ describe('a loss never grows the pool past its size', () => {
       await expect.poll(() => pool.load).toEqual({ running: 2, queued: 1 });
       await new Promise((resolve) => setTimeout(resolve, 100));
       expect(pool.load).toEqual({ running: 2, queued: 1 });
+      expect(pool.workers).toBe(2);
       gates.forEach((g) => g.open());
       await expect(Promise.all(jobs)).resolves.toEqual(['open', 'open', 'open']);
     },
     30_000,
   );
 
-  test('a loss starts no worker when nothing is waiting', async () => {
+  test('a loss starts one replacement and no more, even when nothing is waiting', async () => {
     const pool = makePool({ size: 2 });
+    await expect.poll(() => pool.warm).toBe(true);
     await failure(pool.run('a', 'crash', null));
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(pool.spawned).toBe(1);
+    await expect.poll(() => pool.warm).toBe(true);
+    await sleep(200);
+    expect(pool.spawned).toBe(3);
+    expect(pool.workers).toBe(2);
   });
 });
 
@@ -288,7 +324,7 @@ describe('workers that cannot start', () => {
   test('are tried again after the backoff, which doubles up to its cap', async () => {
     const pool = makePool({
       handlers: BROKEN_HANDLERS,
-      size: 2,
+      size: 1,
       startupBackoffMs: 100,
       maxBackoffMs: 200,
     });
@@ -317,6 +353,133 @@ describe('workers that cannot start', () => {
     );
     expect(again).not.toBeInstanceOf(ApiFailure);
   });
+});
+
+describe('workers kept ready', () => {
+  test('starts every worker before any job, and is warm once they have loaded', async () => {
+    const pool = makePool();
+    expect(pool.spawned).toBe(2);
+    await expect.poll(() => pool.warm).toBe(true);
+    expect(pool.workers).toBe(2);
+  });
+
+  test('a finished job is followed by a replacement that waits for the next job', async () => {
+    const pool = makePool({ size: 1 });
+    await expect.poll(() => pool.warm).toBe(true);
+    await pool.run('a', 'echo', 1);
+    expect(pool.spawned).toBe(2);
+    await expect.poll(() => pool.warm).toBe(true);
+    await sleep(200);
+    expect(pool.spawned).toBe(2);
+    expect(pool.workers).toBe(1);
+  });
+
+  test('a pool that is closed starts nothing more and is not warm', async () => {
+    const pool = makePool({ size: 1 });
+    await expect.poll(() => pool.warm).toBe(true);
+    await pool.close();
+    expect(pool.warm).toBe(false);
+    expect(pool.workers).toBe(0);
+    expect(pool.spawned).toBe(1);
+  });
+});
+
+describe('a worker that never gets ready', () => {
+  test('is stopped at the startup deadline, fails its job with a plain error and frees its slot', async () => {
+    const pool = makePool({
+      handlers: HANGING_HANDLERS,
+      size: 1,
+      startupTimeoutMs: 300,
+      startupBackoffMs: 60_000,
+    });
+    const error = await pool.run('a', 'echo', null).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(ApiFailure);
+    expect(pool.workers).toBe(0);
+    expect(pool.load).toEqual({ running: 0, queued: 0 });
+    // The client is free again, and the backoff keeps the pool from starting the next at once.
+    await expect(pool.run('a', 'echo', null)).rejects.toThrow('failed to start');
+    expect(pool.spawned).toBe(1);
+  });
+
+  test('two hung workers do not make the pool unavailable for good', async () => {
+    const pool = makePool({
+      handlers: HANGING_HANDLERS,
+      size: 2,
+      startupTimeoutMs: 300,
+      startupBackoffMs: 50,
+      maxBackoffMs: 100,
+    });
+    await expect.poll(() => pool.workers, { timeout: 5_000 }).toBe(0);
+    await sleep(150);
+    // Past the backoff the pool tries again, and that attempt is bounded too.
+    const started = Date.now();
+    const error = await pool.run('a', 'echo', null).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(Error);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(pool.spawned).toBeGreaterThan(2);
+  });
+
+  test('the deadline does not stop a worker that got ready in time', async () => {
+    const pool = makePool({ size: 1, startupTimeoutMs: 2_000 });
+    await expect.poll(() => pool.warm, { timeout: 1_500 }).toBe(true);
+    await sleep(2_300);
+    expect(pool.warm).toBe(true);
+    expect(pool.spawned).toBe(1);
+    await expect(pool.run('a', 'echo', 'still here')).resolves.toBe('still here');
+  }, 15_000);
+});
+
+describe('a worker that dies while idle', () => {
+  test('counts as a startup failure, so a worker that dies over and over is not restarted in a loop', async () => {
+    const pool = makePool({ handlers: DYING_HANDLERS, size: 1, startupBackoffMs: 60_000 });
+    await expect.poll(() => pool.workers, { timeout: 5_000 }).toBe(0);
+    await sleep(500);
+    expect(pool.spawned).toBe(1);
+  });
+});
+
+describe('the queue while workers are missing', () => {
+  test('never holds more than maxQueued jobs, even with fewer than size running', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'pool-test-'));
+    try {
+      // The first worker to load claims the marker; the second fails to load and goes into backoff.
+      const flaky = new URL('./flakyJobs.ts', import.meta.url);
+      flaky.searchParams.set('marker', join(directory, 'claimed'));
+      const pool = makePool({
+        handlers: flaky,
+        size: 2,
+        maxQueued: 2,
+        startupBackoffMs: 60_000,
+      });
+      await expect.poll(() => pool.workers, { timeout: 10_000 }).toBe(1);
+      expect(pool.spawned).toBe(2);
+
+      const open = gate();
+      const jobs = ['a', 'b', 'c'].map((c) =>
+        pool.run(c, 'gate', open.payload).catch((e: unknown) => e),
+      );
+      await expect.poll(() => pool.load).toEqual({ running: 1, queued: 2 });
+
+      const refused = await failure(pool.run('d', 'echo', null));
+      expect(refused.status).toBe(503);
+      expect(refused.code).toBe('SERVER_BUSY');
+      expect(refused.headers).toEqual({ 'Retry-After': '5' });
+      expect(pool.load).toEqual({ running: 1, queued: 2 });
+
+      open.open();
+      const [first] = await Promise.all(jobs);
+      expect(first).toBe('open');
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }, 30_000);
 });
 
 describe('closing', () => {

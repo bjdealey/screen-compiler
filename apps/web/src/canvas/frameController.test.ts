@@ -341,7 +341,10 @@ describe('a frame that navigates itself', () => {
     expect(first.isConnected).toBe(false);
   });
 
-  test('posts nothing when it navigated before its first load event was heard', () => {
+  // jsdom can't reproduce a frame that navigates before its first load event: the controller
+  // would hear one load event either way. The ready-plus-first-load gate in maybeStart is what
+  // stops that case (see the test above); this one covers the usual order, ready first.
+  test('posts load and render once, then resets on the second load, when ready came first', () => {
     const onReset = vi.fn();
     setup({ onReset });
     controller.load(payload);

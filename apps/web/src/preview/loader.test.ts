@@ -361,3 +361,15 @@ describe('createMessageHandler', () => {
     expect(post).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('has', () => {
+  it('is true for a component of the analysis and false for any other', () => {
+    const { loader } = setup({
+      modules: [mod('a.tsx', 'exports.default = () => null;')],
+      components: [spec('a.tsx', 'A')],
+    });
+    expect(loader.has(ref('a.tsx'))).toBe(true);
+    expect(loader.has(ref('a.tsx', 'Other'))).toBe(false);
+    expect(loader.has(ref('x.tsx'))).toBe(false);
+  });
+});

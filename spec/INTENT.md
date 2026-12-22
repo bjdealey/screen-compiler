@@ -31,6 +31,12 @@ Confirmed with the owner in the Define interview on 22 December 2026.
    helpers, CSS, CSS modules, images and fonts, and may use Tailwind 4 classes. An import of
    any other package still shows a placeholder.
 
+9. **Budget** (asked at Define step 10, 22 December 2026). The full plan is 45 issues,
+   about 274 agent calls, roughly 43% of a week's allowance against the intent's 30% cap.
+   Reaching 30% would cut storage, uploads, canvas drag-and-drop and the safety work. The
+   owner chose to keep the whole plan and raise the cap for this product to about 45%, built
+   over two Build runs.
+
 ## Assumptions made without asking
 
 - Screens are laid out as rows, columns and nested groups (flex layout), not free positioning, so the exported code is ordinary JSX.

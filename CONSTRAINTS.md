@@ -75,8 +75,10 @@ any feature work.
 
 ## Cost
 
-- **Build-out:** at most 30% of a week's allowance (the owner's limit, from the intent). Define
-  checks the plan against it with `budget.mjs`; cuts go to the spec's "Out of scope".
+- **Build-out:** at most 45% of a week's allowance, over two Build runs. The intent set 30%;
+  at Define's budget step the owner raised it rather than cut core stories (INTENT.md,
+  answer 9). `budget.mjs` estimated the plan at about 43%. Any later cuts go to the spec's
+  "Out of scope".
 - **Running:** one Railway service on the smallest plan that meets the memory row above; no
   database, volume or paid add-on. Sentry stays on its free tier.
 

@@ -243,7 +243,9 @@ export const projectSchema: z.ZodType<Project> = z
         ctx.addIssue({
           code: 'custom',
           path: ['files', index, 'path'],
-          message: `duplicate file path "${file.path}"`,
+          // The path is not quoted: it is the client's string and a refine failure on it doesn't
+          // stop this check, so it could be any length. The issue's path names the file.
+          message: 'duplicates the path of an earlier file',
         });
       }
       seen.add(file.path);

@@ -39,6 +39,13 @@ export interface FrameController {
   load(payload: LoadPayload): void;
   /** Posts the screen to the frame once it has loaded, and again for any frame made later. */
   render(screen: Screen, mode: ScreenMode): void;
+  /** Tells the frame to scroll by this much. Posts nothing until the frame has loaded. */
+  scrollBy(dx: number, dy: number): void;
+  /**
+   * Whether the pointer reaches the frame: false while the editor's overlay sits over it. Applies
+   * to the current frame and to every one made later; true to begin with.
+   */
+  setInteractive(interactive: boolean): void;
   /** Forgets the screen: later frames get `load` but no `render`. Posts nothing. */
   clearScreen(): void;
   /** Removes the frame and forgets the analysis. */
@@ -64,6 +71,7 @@ export function createFrameController(options: FrameControllerOptions): FrameCon
   let payload: LoadPayload | null = null;
   let latest: { screen: Screen; mode: ScreenMode } | null = null;
   let revision = 0;
+  let interactive = true;
   // Set when a frame was replaced after navigating, until the owner next edits or a new analysis
   // arrives. If the replacement navigates too, it isn't replaced again, or a component that
   // navigates on mount would reload the preview forever.
@@ -94,6 +102,7 @@ export function createFrameController(options: FrameControllerOptions): FrameCon
     element.setAttribute('sandbox', 'allow-scripts'); // never allow-same-origin
     element.setAttribute('title', 'Screen preview');
     element.style.border = '0';
+    element.style.pointerEvents = interactive ? 'auto' : 'none';
     element.addEventListener('load', () => {
       if (frame !== created) return;
       created.loadEvents += 1;
@@ -193,6 +202,14 @@ export function createFrameController(options: FrameControllerOptions): FrameCon
       }
       size();
       if (frame !== null && frame.loaded) postRender(frame);
+    },
+    scrollBy(dx, dy) {
+      if (frame === null || !frame.loaded) return;
+      post(frame, { type: 'scrollBy', protocol: PREVIEW_PROTOCOL, dx, dy });
+    },
+    setInteractive(next) {
+      interactive = next;
+      if (frame !== null) frame.element.style.pointerEvents = next ? 'auto' : 'none';
     },
     clearScreen() {
       latest = null;

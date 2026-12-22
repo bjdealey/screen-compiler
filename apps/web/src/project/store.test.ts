@@ -286,6 +286,25 @@ describe('screens', () => {
     expect(store.getState().project.screens).toHaveLength(1);
   });
 
+  test('setScreenFrame sets the frame as one undo step and refuses a bad size', () => {
+    const store = make(project([screen('s1', 'Home')]));
+    expect(store.setScreenFrame('s1', { width: 390, height: 844 }).ok).toBe(true);
+    expect(store.getState().canUndo).toBe(false);
+    expect(store.setScreenFrame('s1', { width: 768, height: 1024 }).ok).toBe(true);
+    expect(store.getState().project.screens[0]!.frame).toEqual({ width: 768, height: 1024 });
+    store.undo();
+    expect(store.getState().project.screens[0]!.frame).toEqual({ width: 390, height: 844 });
+    for (const frame of [
+      { width: 239, height: 844 },
+      { width: 390, height: 2561 },
+      { width: 300.5, height: 400 },
+    ]) {
+      expect(store.setScreenFrame('s1', frame).ok).toBe(false);
+    }
+    expect(store.setScreenFrame('nope', { width: 300, height: 300 }).ok).toBe(false);
+    expect(store.getState().project.screens[0]!.frame).toEqual({ width: 390, height: 844 });
+  });
+
   test('rename refuses a clash, allows the same name and its own variant', () => {
     const store = make(project([screen('s1', 'Home'), screen('s2', 'About')]));
     const clash = store.renameScreen('s2', 'home');

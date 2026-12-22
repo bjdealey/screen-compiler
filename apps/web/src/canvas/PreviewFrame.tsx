@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import {
   globalStylesheets,
   type AnalyzeResponse,
   type AppPath,
+  type PreviewToEditor,
   type Project,
 } from '@screen-compiler/shared';
 import { useEditorState, useEditorStore } from '../editor/EditorContext.tsx';
@@ -45,12 +46,36 @@ const isEmpty = (record: Record<string, string>) => Object.keys(record).length =
 
 const NO_PROBLEMS: Problems = { reset: null, renderErrors: {}, loadErrors: {} };
 
+/** A node's box, relative to the frame's viewport, as the frame reports it. */
+export type FrameRect = Extract<PreviewToEditor, { type: 'rendered' }>['rects'][number];
+
+export interface PreviewFrameProps {
+  mode?: ScreenMode;
+  /** How large the frame is drawn: 1 is the screen's frame size. */
+  scale?: number;
+  /** False while an overlay covers the frame, so the pointer never reaches it. */
+  interactive?: boolean;
+  /** The boxes the frame reported for its latest render; empty for a new frame. */
+  onRects?: (rects: FrameRect[]) => void;
+  /** Receives the frame's controller, for what the overlay sends it. */
+  controllerRef?: MutableRefObject<FrameController | null>;
+  /** Drawn over the frame, in a box the size of the scaled frame. */
+  children?: ReactNode;
+}
+
 /**
  * The canvas's preview: a sandboxed frame made fresh for every analysis, with the current
  * screen posted to it after each edit. Errors from the owner's components show beside it and
  * go nowhere else.
  */
-export function PreviewFrame({ mode = 'edit' }: { mode?: ScreenMode }) {
+export function PreviewFrame({
+  mode = 'edit',
+  scale = 1,
+  interactive = true,
+  onRects,
+  controllerRef,
+  children,
+}: PreviewFrameProps) {
   const store = useEditorStore();
   const analysis = useEditorState((s) => s.analysis);
   // What the load payload takes from the settings, which change without a new analysis. The
@@ -61,15 +86,20 @@ export function PreviewFrame({ mode = 'edit' }: { mode?: ScreenMode }) {
   const host = useRef<HTMLDivElement>(null);
   const controller = useRef<FrameController | null>(null);
   const [problems, setProblems] = useState<Problems>(NO_PROBLEMS);
+  const rectsHandler = useRef(onRects);
+  rectsHandler.current = onRects;
 
   useEffect(() => {
     if (host.current === null) return;
     const made = createFrameController({
       container: host.current,
-      onFrame: (reason) =>
+      onFrame: (reason) => {
+        rectsHandler.current?.([]);
         setProblems((p) =>
           reason === 'analysis' ? NO_PROBLEMS : { ...NO_PROBLEMS, reset: p.reset },
-        ),
+        );
+      },
+      onRendered: (message) => rectsHandler.current?.(message.rects),
       onReset: (message) => setProblems((p) => ({ ...p, reset: message })),
       // Each render reports its own errors, so the last render's no longer apply.
       onRender: () =>
@@ -80,11 +110,17 @@ export function PreviewFrame({ mode = 'edit' }: { mode?: ScreenMode }) {
         setProblems((p) => ({ ...p, loadErrors: { ...p.loadErrors, [path]: message } })),
     });
     controller.current = made;
+    if (controllerRef) controllerRef.current = made;
     return () => {
       made.dispose();
       controller.current = null;
+      if (controllerRef) controllerRef.current = null;
     };
-  }, []);
+  }, [controllerRef]);
+
+  useEffect(() => {
+    controller.current?.setInteractive(interactive);
+  }, [interactive]);
 
   useEffect(() => {
     if (analysis === null) controller.current?.clear();
@@ -116,7 +152,25 @@ export function PreviewFrame({ mode = 'edit' }: { mode?: ScreenMode }) {
           </ul>
         </div>
       ) : null}
-      <div ref={host} className="preview-host" />
+      <div
+        className="preview-stage"
+        style={{
+          width: screen ? screen.frame.width * scale : 0,
+          height: screen ? screen.frame.height * scale : 0,
+        }}
+      >
+        <div
+          ref={host}
+          className="preview-host"
+          style={{
+            width: screen?.frame.width,
+            height: screen?.frame.height,
+            transform: `scale(${scale})`,
+            transformOrigin: '0 0',
+          }}
+        />
+        {children}
+      </div>
     </div>
   );
 }

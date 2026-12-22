@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   defaultSettings,
+  instanceNodeSchema,
   LIMITS,
   projectSchema,
   propValueSchema,
@@ -267,5 +268,26 @@ describe('LIMITS', () => {
   it('matches the interface contract', () => {
     expect(LIMITS.maxNodes).toBe(2000);
     expect(LIMITS.maxDepth).toBe(64);
+  });
+});
+
+describe('instance prop names', () => {
+  const withProp = (key: string) =>
+    instanceNodeSchema.safeParse({
+      type: 'instance',
+      id: 'i',
+      component: { file: 'a.tsx', exportName: 'A' },
+      props: { [key]: { kind: 'string', value: 'x' } },
+      children: null,
+      grow: false,
+    }).success;
+
+  it('accepts JSX attribute names', () => {
+    expect(withProp('label')).toBe(true);
+    expect(withProp('aria-label')).toBe(true);
+  });
+
+  it.each(['a={evil()} b', 'a>b', 'a/b', 'a b', '', '1a'])('rejects the key %j', (key) => {
+    expect(withProp(key)).toBe(false);
   });
 });

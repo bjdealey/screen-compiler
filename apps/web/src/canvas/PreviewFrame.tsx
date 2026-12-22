@@ -53,6 +53,10 @@ const NO_PROBLEMS: Problems = { reset: null, renderErrors: {}, loadErrors: {} };
 export function PreviewFrame({ mode = 'edit' }: { mode?: ScreenMode }) {
   const store = useEditorStore();
   const analysis = useEditorState((s) => s.analysis);
+  // What the load payload takes from the settings, which change without a new analysis. The
+  // stylesheet list can be an array, so it is compared by value.
+  const tailwind = useEditorState((s) => s.project.settings.tailwind);
+  const globalStylesKey = useEditorState((s) => JSON.stringify(s.project.settings.globalStyles));
   const screen = useEditorState((s) => s.project.screens.find((x) => x.id === s.currentScreenId));
   const host = useRef<HTMLDivElement>(null);
   const controller = useRef<FrameController | null>(null);
@@ -85,7 +89,7 @@ export function PreviewFrame({ mode = 'edit' }: { mode?: ScreenMode }) {
   useEffect(() => {
     if (analysis === null) controller.current?.clear();
     else controller.current?.load(loadPayload(store.getState().project, analysis));
-  }, [store, analysis]);
+  }, [store, analysis, tailwind, globalStylesKey]);
 
   useEffect(() => {
     if (screen) controller.current?.render(screen, mode);

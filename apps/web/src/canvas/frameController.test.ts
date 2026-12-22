@@ -161,12 +161,16 @@ describe('load and render', () => {
   });
 
   test('posts load only once per frame, however often it says ready', () => {
-    setup();
+    const onReset = vi.fn();
+    setup({ onReset });
     controller.load(payload);
     const frame = current();
-    start(frame);
-    start(frame);
+    frame.dispatchEvent(new Event('load')); // one load event: the page itself
+    say(frame, ready);
+    say(frame, ready); // a page the frame navigated to, same window, says it's ready too
     expect(sentTypes(frame)).toEqual(['load']);
+    expect(onReset).not.toHaveBeenCalled();
+    expect(current()).toBe(frame);
   });
 
   test('posts the latest screen after load when it was edited before ready', () => {
@@ -211,6 +215,17 @@ describe('load and render', () => {
     start(current());
     const second = (posts(current()).mock.calls.at(-1)?.[0] as { revision: number }).revision;
     expect(second).toBeGreaterThan(first);
+  });
+
+  test('does not post load when the page has loaded but not said ready', () => {
+    setup();
+    controller.load(payload);
+    controller.render(screen(), 'edit');
+    const frame = current();
+    frame.dispatchEvent(new Event('load'));
+    expect(sentTypes(frame)).toEqual([]);
+    say(frame, ready);
+    expect(sentTypes(frame)).toEqual(['load', 'render']);
   });
 
   test('does not post an edit to a frame that is not ready', () => {
@@ -260,6 +275,36 @@ describe('messages from the frame', () => {
     expect(onRendered).not.toHaveBeenCalled();
   });
 
+  test('are dropped when they have no source, even if the frame has no window either', () => {
+    const onRendered = vi.fn();
+    setup({ onRendered });
+    controller.load(payload);
+    container.remove(); // a frame outside the document has no contentWindow: null === null
+    expect(frames()[0]?.contentWindow).toBeNull();
+    window.dispatchEvent(new MessageEvent('message', { data: rendered, origin: 'null' }));
+    expect(onRendered).not.toHaveBeenCalled();
+  });
+
+  test('from a controller with no frame are ignored without throwing', () => {
+    const onRendered = vi.fn();
+    const errors: unknown[] = [];
+    const listen = (e: ErrorEvent) => errors.push(e.error);
+    window.addEventListener('error', listen);
+    setup({ onRendered });
+    controller.load(payload);
+    const frame = current();
+    controller.clear();
+    say(frame, rendered);
+    say(frame, ready);
+    // From a window that is not the removed frame's: it must still be dropped without a throw.
+    window.dispatchEvent(
+      new MessageEvent('message', { data: rendered, origin: 'null', source: window }),
+    );
+    window.removeEventListener('error', listen);
+    expect(errors).toEqual([]);
+    expect(onRendered).not.toHaveBeenCalled();
+  });
+
   test('are dropped when they come from a frame that was replaced', () => {
     const onRendered = vi.fn();
     setup({ onRendered });
@@ -289,6 +334,13 @@ describe('messages from the frame', () => {
     // A bad ready does not start the frame either.
     say(frame, { type: 'ready', protocol: 2 });
     expect(sentTypes(frame)).toEqual([]);
+  });
+
+  test('stop being listened for after dispose', () => {
+    setup();
+    const remove = vi.spyOn(window, 'removeEventListener');
+    controller.dispose();
+    expect(remove).toHaveBeenCalledWith('message', expect.any(Function));
   });
 
   test('stop being heard after dispose', () => {
@@ -435,6 +487,44 @@ describe('a frame that navigates itself', () => {
     fresh.dispatchEvent(new Event('load'));
     fresh.dispatchEvent(new Event('load'));
     expect(current()).not.toBe(fresh); // replaced once more
+  });
+
+  test('is tried again after an edit when it had been replaced once', () => {
+    const onReset = vi.fn();
+    setup({ onReset });
+    controller.load(payload);
+    controller.render(screen(), 'edit');
+    const first = current();
+    first.dispatchEvent(new Event('load'));
+    first.dispatchEvent(new Event('load')); // replaced
+    const second = current();
+    second.dispatchEvent(new Event('load'));
+    controller.render(screen('Edited'), 'edit'); // the owner edited: a new chance
+    second.dispatchEvent(new Event('load')); // navigated
+    expect(frames()).toHaveLength(1);
+    expect(current()).not.toBe(second);
+    expect(onReset).toHaveBeenCalledTimes(2);
+  });
+
+  test('is not made again by an edit after clear or dispose, even when it had given up', () => {
+    setup();
+    const giveUp = () => {
+      controller.load(payload);
+      controller.render(screen(), 'edit');
+      current().dispatchEvent(new Event('load'));
+      current().dispatchEvent(new Event('load'));
+      current().dispatchEvent(new Event('load'));
+      current().dispatchEvent(new Event('load'));
+      expect(frames()).toHaveLength(0);
+    };
+    giveUp();
+    controller.clear();
+    controller.render(screen('Edited'), 'edit');
+    expect(frames()).toHaveLength(0);
+    giveUp();
+    controller.dispose();
+    controller.render(screen('Edited'), 'edit');
+    expect(frames()).toHaveLength(0);
   });
 
   test('forgets the screen on clearScreen, so a later frame gets load and no render', () => {

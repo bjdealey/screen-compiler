@@ -22,6 +22,7 @@ const project = (): Project => ({
   files: [
     { kind: 'source', path: 'src/A.tsx', content: 'export const A = () => null;' },
     { kind: 'css', path: 'src/app.css', content: 'a{}' },
+    { kind: 'css', path: 'src/theme.css', content: 'b{}' },
     { kind: 'asset', path: 'src/a.svg', dataUrl: 'data:image/svg+xml;base64,AAAA' },
   ],
   screens: [],
@@ -96,6 +97,44 @@ describe('PreviewFrame', () => {
     act(() => store.setAnalysis(analysis()));
     expect(document.querySelectorAll('iframe')).toHaveLength(1);
     expect(frame()).not.toBe(first);
+  });
+
+  test('removes the frame when the analysis is dropped', () => {
+    const store = setup();
+    act(() => store.setAnalysis(analysis()));
+    expect(frame()).not.toBeNull();
+    act(() => store.setAnalysis(null));
+    expect(frame()).toBeNull();
+  });
+
+  test('posts a render in the new mode when the mode changes', () => {
+    const store = createEditorStore(project());
+    store.createScreen('Home');
+    const ui = (mode: 'edit' | 'clean') => (
+      <EditorStoreProvider store={store}>
+        <PreviewFrame mode={mode} />
+      </EditorStoreProvider>
+    );
+    const view = render(ui('edit'));
+    act(() => store.setAnalysis(analysis()));
+    const target = frame();
+    const post = vi
+      .spyOn(target.contentWindow as Window, 'postMessage')
+      .mockImplementation(() => {});
+    target.dispatchEvent(new Event('load'));
+    tell(target, { type: 'ready', protocol: 1 });
+    view.rerender(ui('clean'));
+    const renders = post.mock.calls
+      .map((c) => c[0] as { type: string; mode?: string })
+      .filter((m) => m.type === 'render');
+    expect(renders.map((m) => m.mode)).toEqual(['edit', 'clean']);
+  });
+
+  test('stops listening for the frame when it is removed', () => {
+    setup();
+    const remove = vi.spyOn(window, 'removeEventListener');
+    cleanup();
+    expect(remove).toHaveBeenCalledWith('message', expect.any(Function));
   });
 
   test('posts load after ready and a render after each edit', () => {
@@ -178,5 +217,59 @@ describe('PreviewFrame', () => {
     ).toBeTruthy();
     act(() => store.setAnalysis(analysis()));
     expect(screen.queryByText(/was reset/)).toBeNull();
+  });
+});
+
+describe('PreviewFrame and the settings', () => {
+  /** Makes the frame ready and returns the `load` posted to it. */
+  function loadPostedTo(target: HTMLIFrameElement) {
+    const post = vi
+      .spyOn(target.contentWindow as Window, 'postMessage')
+      .mockImplementation(() => {});
+    target.dispatchEvent(new Event('load'));
+    tell(target, { type: 'ready', protocol: 1 });
+    const loads = post.mock.calls
+      .map((c) => c[0] as { type: string })
+      .filter((m) => m.type === 'load');
+    expect(loads).toHaveLength(1);
+    return loads[0] as unknown as { tailwind: boolean; globalStyles: string[] };
+  }
+
+  test('makes a new frame, told Tailwind is on, when the Tailwind setting changes', () => {
+    const store = setup();
+    act(() => store.setAnalysis(analysis(false)));
+    const first = frame();
+    expect(loadPostedTo(first).tailwind).toBe(false);
+    act(() => void store.updateSettings({ tailwind: 'on' }));
+    const second = frame();
+    expect(second).not.toBe(first);
+    expect(document.querySelectorAll('iframe')).toHaveLength(1);
+    expect(loadPostedTo(second).tailwind).toBe(true);
+    act(() => void store.updateSettings({ tailwind: 'off' }));
+    expect(loadPostedTo(frame()).tailwind).toBe(false);
+  });
+
+  test('makes a new frame with the new stylesheets, in order, when the global styles change', () => {
+    const store = setup();
+    act(() => store.setAnalysis(analysis()));
+    const first = frame();
+    expect(loadPostedTo(first).globalStyles).toEqual(['src/app.css']);
+    act(() => void store.updateSettings({ globalStyles: ['src/app.css', 'src/theme.css'] }));
+    const second = frame();
+    expect(second).not.toBe(first);
+    expect(loadPostedTo(second).globalStyles).toEqual(['src/app.css', 'src/theme.css']);
+    act(() => void store.updateSettings({ globalStyles: ['src/theme.css', 'src/app.css'] }));
+    const third = frame();
+    expect(third).not.toBe(second);
+    expect(loadPostedTo(third).globalStyles).toEqual(['src/theme.css', 'src/app.css']);
+  });
+
+  test('keeps the frame when a setting the preview does not use changes', () => {
+    const store = setup();
+    act(() => store.setAnalysis(analysis()));
+    const first = frame();
+    act(() => void store.updateSettings({ componentsDir: 'src/ui/' }));
+    act(() => void store.renameProject('Other'));
+    expect(frame()).toBe(first);
   });
 });

@@ -15,6 +15,8 @@ export default tseslint.config(
       '.factory/**',
       // Build's agents work in worktrees here, each a whole copy of the repo (CP6).
       '.claude/**',
+      // A fixture with a deliberate syntax error, for the analyzer's SOURCE_ERROR.
+      'fixtures/components/Broken.tsx',
     ],
   },
   js.configs.recommended,

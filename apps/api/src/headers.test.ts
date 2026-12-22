@@ -26,13 +26,21 @@ function appWith(sentryDsn: string | undefined = DSN) {
   });
 }
 
+// The policies exactly as written in spec/interfaces.md section 8, as literals, so weakening
+// either one in headers.ts fails here. The editor one has ORIGIN in place of <Sentry ingest origin>.
+const SPEC_EDITOR_CSP =
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src 'self'; connect-src 'self' https://o123.ingest.sentry.io; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+const SPEC_PREVIEW_CSP =
+  "sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; base-uri 'none'; frame-ancestors 'self'";
+
 const csp = (res: Response) => res.headers.get('content-security-policy') ?? '';
 
 describe('the editor pages', () => {
   test.each(['/', '/index.html', '/some/editor/route'])('%s sends the editor CSP', async (path) => {
     const res = await appWith().request(path);
     expect(res.status).toBe(200);
-    expect(csp(res)).toBe(editorCsp(ORIGIN));
+    expect(csp(res)).toBe(SPEC_EDITOR_CSP);
+    expect(editorCsp(ORIGIN)).toBe(SPEC_EDITOR_CSP);
     expect(csp(res)).not.toContain('unsafe-eval');
     expect(csp(res)).toContain(`connect-src 'self' ${ORIGIN};`);
     expect(csp(res)).toContain("frame-ancestors 'none'");
@@ -48,7 +56,8 @@ describe('/preview.html', () => {
   test('sends the sandboxed preview CSP', async () => {
     const res = await appWith().request('/preview.html');
     expect(res.status).toBe(200);
-    expect(csp(res)).toBe(PREVIEW_CSP);
+    expect(csp(res)).toBe(SPEC_PREVIEW_CSP);
+    expect(PREVIEW_CSP).toBe(SPEC_PREVIEW_CSP);
     expect(csp(res).startsWith('sandbox allow-scripts')).toBe(true);
     expect(csp(res)).toContain("'unsafe-eval'");
     expect(csp(res)).toContain("connect-src 'none'");

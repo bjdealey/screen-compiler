@@ -29,7 +29,7 @@ function loadMessage(overrides: Partial<LoadMessage> = {}): LoadMessage {
 
 /** The css the document holds, in order, and whether each went to Tailwind. */
 function applied(): { css: string; tailwind: boolean }[] {
-  return [...document.head.querySelectorAll('style')].map((el) => ({
+  return [...document.head.querySelectorAll('style[data-path]')].map((el) => ({
     css: el.textContent ?? '',
     tailwind: el.getAttribute('type') === 'text/tailwindcss',
   }));
@@ -294,6 +294,97 @@ describe('Tailwind', () => {
     );
     expect(applied()[0]?.css).toBe('@import "x";');
     expect(onStyleError).not.toHaveBeenCalled();
+  });
+
+  it('holds the place of the runtime sheet right after the entry, then fills it', async () => {
+    const sheet = document.createElement('style');
+    const loadTailwind = vi.fn(() => {
+      document.head.append(sheet);
+      return Promise.resolve();
+    });
+    const start = createStyleStarter(document, { loadTailwind });
+    const require = start(
+      loadMessage({
+        tailwind: true,
+        styles: [style('g.css', 'g{}'), tw, style('b.css', 'b{}')],
+        globalStyles: ['g.css', 'app.css'],
+      }),
+    );
+    require('b.css');
+    await vi.waitFor(() => expect(sheet.parentElement).toBe(document.head));
+    expect([...document.head.children].map((el) => el.getAttribute('data-path') ?? el)).toEqual([
+      'g.css',
+      'app.css',
+      sheet,
+      'b.css',
+    ]);
+    expect(document.head.querySelector('[data-tailwind-output]')).toBeNull();
+  });
+
+  it('puts the anchor after the globals when no style is marked tailwind', async () => {
+    const sheet = document.createElement('style');
+    const loadTailwind = vi.fn(() => {
+      document.head.append(sheet);
+      return Promise.resolve();
+    });
+    const start = createStyleStarter(document, { loadTailwind });
+    const require = start(
+      loadMessage({
+        tailwind: true,
+        styles: [style('g.css', 'g{}'), style('b.css', 'b{}')],
+        globalStyles: ['g.css'],
+      }),
+    );
+    require('b.css');
+    await vi.waitFor(() => expect(sheet.parentElement).toBe(document.head));
+    expect([...document.head.children].map((el) => el.getAttribute('data-path') ?? el)).toEqual([
+      'g.css',
+      sheet,
+      'b.css',
+    ]);
+  });
+
+  it('leaves the anchor in place when the runtime adds no sheet', async () => {
+    const start = createStyleStarter(document, { loadTailwind: () => Promise.resolve() });
+    start(loadMessage({ tailwind: true, styles: [tw], globalStyles: ['app.css'] }));
+    await Promise.resolve();
+    expect(document.head.querySelectorAll('[data-tailwind-output]')).toHaveLength(1);
+  });
+
+  it('writes the css the real runtime generates before a component css file', async () => {
+    const entry = style('app.css', '@import "tailwindcss"; .card{color:red}', { tailwind: true });
+    const handle = createMessageHandler({ post: vi.fn() }, () => {}, createStyleStarter(document));
+    handle(
+      loadMessage({
+        tailwind: true,
+        modules: [
+          {
+            path: 'card.tsx',
+            code: `require('./card.css'); exports.default = 1;`,
+            imports: { './card.css': { kind: 'file', path: 'card.css' } },
+          },
+        ],
+        styles: [entry, style('card.css', '.card{color:blue}')],
+        globalStyles: ['app.css'],
+        components: [
+          { ref: { file: 'card.tsx', exportName: 'default' }, name: 'Card', unresolvedImports: [] },
+        ],
+      }),
+    );
+    // The runtime's own sheet is the one style that isn't a file of the project.
+    await vi.waitFor(() => {
+      const own = [...document.head.children].filter((el) => !el.hasAttribute('data-path'));
+      expect(own).toHaveLength(1);
+      expect(own[0]?.hasAttribute('data-tailwind-output')).toBe(false);
+    });
+    const order = [...document.head.children].map(
+      (el) => el.getAttribute('data-path') ?? 'runtime',
+    );
+    expect(order).toEqual(['app.css', 'runtime', 'card.css']);
+    await vi.waitFor(() => {
+      const css = document.head.children[1]?.textContent ?? '';
+      expect(css).toContain('color: red');
+    });
   });
 
   it('reports a runtime that fails to load', async () => {

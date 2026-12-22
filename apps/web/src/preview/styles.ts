@@ -19,6 +19,9 @@ export interface StyleOptions {
 }
 
 const TAILWIND_TYPE = 'text/tailwindcss';
+// Holds the place of the CSS the Tailwind runtime generates, which it appends to the end of the
+// head on its own.
+const OUTPUT_ANCHOR = 'data-tailwind-output';
 
 // url( "x" ) | url( 'x' ) | url( x ): the reference is group 1, 2 or 3.
 const URL_FUNCTION = /url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)\s"']*))\s*\)/g;
@@ -88,12 +91,28 @@ export function createStyleStarter(doc: Document, options: StyleOptions = {}): S
   const loadTailwind = options.loadTailwind ?? defaultLoadTailwind;
   let tailwindRequested = false;
 
+  // The runtime appends the sheet it writes to the end of the head, after every component css
+  // file. The real app loads its Tailwind entry first, so the sheet is moved into the anchor's
+  // place: right after the first file marked tailwind, or after the globals if none is.
+  const anchor = doc.createElement('style');
+  anchor.setAttribute(OUTPUT_ANCHOR, '');
+  let anchoredToEntry = false;
+
   const requestTailwind = (): void => {
     if (tailwindRequested) return;
     tailwindRequested = true;
-    loadTailwind().catch((error: unknown) => {
-      options.onTailwindError?.(error instanceof Error ? error.message : String(error));
-    });
+    const before = new Set(doc.head.querySelectorAll('style'));
+    loadTailwind().then(
+      () => {
+        const sheet = [...doc.head.querySelectorAll('style')].find(
+          (el) => !before.has(el) && el !== anchor && !el.hasAttribute('data-path'),
+        );
+        if (sheet !== undefined && anchor.isConnected) anchor.replaceWith(sheet);
+      },
+      (error: unknown) => {
+        options.onTailwindError?.(error instanceof Error ? error.message : String(error));
+      },
+    );
   };
 
   return (message) => {
@@ -117,6 +136,10 @@ export function createStyleStarter(doc: Document, options: StyleOptions = {}): S
       }
       element.textContent = css;
       doc.head.appendChild(element);
+      if (message.tailwind && style.tailwind && !anchoredToEntry) {
+        anchoredToEntry = true;
+        element.after(anchor);
+      }
     };
 
     // Marked before its imports, so an @import cycle ends.
@@ -130,6 +153,7 @@ export function createStyleStarter(doc: Document, options: StyleOptions = {}): S
     };
 
     for (const path of message.globalStyles) apply(path);
+    if (message.tailwind && !anchor.isConnected) doc.head.appendChild(anchor);
     // With Tailwind on, the runtime loads even when no file is marked: it defaults to
     // `@import "tailwindcss"` and picks up marked files inserted later.
     if (message.tailwind) requestTailwind();

@@ -132,11 +132,12 @@ function buildJson(
 
   if (checker.isArrayType(type)) return [];
   if (checker.isTupleType(type)) {
+    if (level > MAX_OBJECT_DEPTH) return undefined;
     const target = (type as ts.TypeReference).target as ts.TupleType;
     const items: JsonValue[] = [];
     const elements = checker.getTypeArguments(type as ts.TypeReference);
     for (const element of elements.slice(0, target.minLength)) {
-      const built = buildJson(context, element, undefined, name, level);
+      const built = buildJson(context, element, undefined, name, level + 1);
       if (built === undefined) return undefined;
       items.push(built);
     }

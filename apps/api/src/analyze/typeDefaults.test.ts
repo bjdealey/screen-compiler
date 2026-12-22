@@ -37,18 +37,18 @@ describe('built defaults of the fixture components', () => {
   it('builds what the fixtures README lists', () => {
     expect(typeDefaults('Button')).toEqual({
       label: { kind: 'string', value: 'label' },
-      variant: undefined,
-      size: undefined,
-      disabled: undefined,
-      badgeCount: undefined,
-      onPress: undefined,
+      variant: { kind: 'enum', value: 'primary' },
+      size: { kind: 'enum', value: 'sm' },
+      disabled: { kind: 'boolean', value: false },
+      badgeCount: { kind: 'number', value: 0 },
+      onPress: { kind: 'function', isAsync: false },
     });
     expect(typeDefaults('Card').title).toEqual({ kind: 'string', value: 'title' });
     expect(typeDefaults('Counter')).toEqual({
       start: { kind: 'number', value: 0 },
-      step: undefined,
+      step: { kind: 'number', value: 0 },
       format: { kind: 'function', isAsync: false, returns: 'format' },
-      label: undefined,
+      label: { kind: 'string', value: 'label' },
     });
     expect(typeDefaults('Tag').text).toEqual({ kind: 'string', value: 'text' });
     expect(typeDefaults('Pill').text).toEqual({ kind: 'string', value: 'text' });
@@ -57,8 +57,8 @@ describe('built defaults of the fixture components', () => {
       scores: json([]),
       badge: { kind: 'element' },
       onSelect: { kind: 'function', isAsync: true, returns: false },
-      meta: undefined,
-      summary: undefined,
+      meta: json({}),
+      summary: json(0),
     });
     expect(typeDefaults('RenderList')).toEqual({
       items: json([]),
@@ -66,9 +66,17 @@ describe('built defaults of the fixture components', () => {
     });
   });
 
-  it('builds nothing for Schedule, which needs a value for status, start and window', () => {
+  it('builds nothing for the props of Schedule that need a value: status, start and window', () => {
     const schedule = components.find((component) => component.name === 'Schedule');
-    for (const prop of schedule?.props ?? []) expect(prop.typeDefault).toBeUndefined();
+    for (const prop of schedule?.props ?? []) {
+      if (['status', 'start', 'window'].includes(prop.name)) {
+        expect(prop.typeDefault).toBeUndefined();
+      }
+    }
+    expect(schedule?.props.find((prop) => prop.name === 'name')?.typeDefault).toEqual({
+      kind: 'string',
+      value: 'name',
+    });
     expect(
       schedule?.problems.map((problem) =>
         problem.code === 'REQUIRED_PROP_NEEDS_VALUE' ? problem.prop : problem.code,
@@ -84,12 +92,12 @@ describe('built defaults of the fixture components', () => {
     expect(problem?.message).toContain('Schedule');
   });
 
-  it('gives only required props a built default', () => {
-    for (const component of components) {
-      for (const prop of component.props) {
-        if (!prop.required) expect(prop.typeDefault).toBeUndefined();
-      }
-    }
+  it('builds a default for an optional prop whose type can be built', () => {
+    const optional = components
+      .flatMap((component) => component.props)
+      .filter((prop) => !prop.required && prop.kind !== 'unsupported');
+    expect(optional.length).toBeGreaterThan(0);
+    for (const prop of optional) expect(prop.typeDefault).toBeDefined();
   });
 });
 
@@ -124,12 +132,16 @@ describe('the simple kinds', () => {
     ]);
   });
 
-  it('builds nothing for an optional prop', () => {
+  it('builds a value for an optional prop too', () => {
     expect(propsOf('{ a?: string; b?: number; c?: string[] }').map((x) => x.typeDefault)).toEqual([
-      undefined,
-      undefined,
-      undefined,
+      { kind: 'string', value: 'a' },
+      { kind: 'number', value: 0 },
+      json([]),
     ]);
+  });
+
+  it('builds nothing for an optional prop that cannot be built', () => {
+    expect(propsOf('{ when?: Date }').map((x) => x.typeDefault)).toEqual([undefined]);
   });
 
   it('builds a value for a required prop that has a parameter default, which wins later', () => {
@@ -195,6 +207,18 @@ describe('json values', () => {
     expect(built('Node', 'interface Node { next?: Node; kids: Node[] }')).toEqual(
       json({ kids: [] }),
     );
+  });
+
+  it('stops at a tuple that refers to itself, and flags the required prop', () => {
+    expect(built('T', 'type T = [T];')).toBeUndefined();
+    expect(built('T', 'type T = { a: T }[];')).toEqual(json([]));
+    const problems = analyze(
+      `type T = [T];\nexport function C(props: { p: T }) { return <p />; }`,
+    )?.problems;
+    expect(problems?.map((p) => [p.code, 'prop' in p ? p.prop : ''])).toContainEqual([
+      'REQUIRED_PROP_NEEDS_VALUE',
+      'p',
+    ]);
   });
 
   it('builds a union as its first member that can be built, in the order written', () => {

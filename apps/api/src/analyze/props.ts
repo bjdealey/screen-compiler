@@ -374,10 +374,13 @@ export function readProps(
     const initializer = defaults.get(property.name);
     const parameterDefault =
       initializer === undefined ? undefined : defaultValue(initializer, kind, options);
-    // Only a required prop starts set, so only a required prop needs a built value.
-    const typeDefault = required
-      ? buildTypeDefault(context, { name: property.name, kind, options, type, node: typeNode })
-      : undefined;
+    const typeDefault = buildTypeDefault(context, {
+      name: property.name,
+      kind,
+      options,
+      type,
+      node: typeNode,
+    });
     // A prop picked or omitted through a mapped type (Pick, Omit) doesn't carry its JSDoc over.
     const description = mapped.has(property.name)
       ? ''

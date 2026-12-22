@@ -204,11 +204,10 @@ describe('props of the fixture components', () => {
     }
   });
 
-  it('sets typeDefault on required props only', () => {
+  it('sets typeDefault on every prop whose type can be built', () => {
     for (const component of components) {
       for (const p of component.props) {
-        if (p.required) continue;
-        expect(p.typeDefault).toBeUndefined();
+        if (p.kind !== 'unsupported') expect(p.typeDefault).toBeDefined();
       }
     }
     expect(byName.get('Card')?.props.find((p) => p.name === 'title')?.typeDefault).toEqual({
@@ -219,10 +218,10 @@ describe('props of the fixture components', () => {
 });
 
 describe('typeDefault on a read prop', () => {
-  it('is present for a required string prop and absent for an optional one', () => {
+  it('is present for a required and for an optional string prop', () => {
     const [required, optional] = propsOf('{ label: string; hint?: string }');
     expect(required?.typeDefault).toEqual({ kind: 'string', value: 'label' });
-    expect(optional?.typeDefault).toBeUndefined();
+    expect(optional?.typeDefault).toEqual({ kind: 'string', value: 'hint' });
   });
 
   it('is absent for a required prop that cannot be built', () => {

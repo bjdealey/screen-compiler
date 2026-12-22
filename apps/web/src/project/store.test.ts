@@ -148,6 +148,58 @@ describe('files and settings', () => {
     expect(store.getState().project.files[1]).toMatchObject({ content: 'b{}' });
   });
 
+  test('put refuses a path that is not an app path', () => {
+    const store = make();
+    const before = store.getState().project;
+    for (const path of ['../x.css', '/abs.css', 'src/../../x.css', '']) {
+      expect(store.putFile({ kind: 'css', path, content: '' }).ok).toBe(false);
+    }
+    expect(store.getState().project).toBe(before);
+    expect(store.getState().canUndo).toBe(false);
+  });
+
+  test('put refuses a file that is not a project file', () => {
+    const store = make();
+    const bad = { kind: 'asset', path: 'a.png', dataUrl: 'http://x' } as never;
+    expect(store.putFile(bad).ok).toBe(false);
+  });
+
+  test('put refuses a text file over the size limit, but not an asset', () => {
+    const store = make(project(), { limits: { maxNodes: 2000, maxDepth: 64, maxFileBytes: 10 } });
+    const result = store.putFile({ kind: 'css', path: 'src/big.css', content: 'x'.repeat(11) });
+    expect(result.ok).toBe(false);
+    expect(store.putFile({ kind: 'css', path: 'src/ok.css', content: 'x'.repeat(10) }).ok).toBe(
+      true,
+    );
+    const asset = {
+      kind: 'asset',
+      path: 'a.png',
+      dataUrl: `data:image/png;base64,${'A'.repeat(50)}`,
+    };
+    expect(store.putFile(asset as never).ok).toBe(true);
+  });
+
+  test('put refuses a file past the file count, but still replaces one', () => {
+    const store = make(project(), { limits: { maxNodes: 2000, maxDepth: 64, maxTextFiles: 3 } });
+    // the project starts with one text file
+    expect(store.putFile({ kind: 'css', path: 'a.css', content: '' }).ok).toBe(true);
+    expect(store.putFile({ kind: 'css', path: 'b.css', content: '' }).ok).toBe(true);
+    const before = store.getState().project;
+    expect(store.putFile({ kind: 'css', path: 'c.css', content: '' }).ok).toBe(false);
+    expect(store.getState().project).toBe(before);
+    expect(store.putFile({ kind: 'css', path: 'b.css', content: 'b{}' }).ok).toBe(true);
+  });
+
+  test('put refuses a file that takes the project past its size', () => {
+    const store = make(project(), {
+      limits: { maxNodes: 2000, maxDepth: 64, maxProjectBytes: 4000 },
+    });
+    const before = store.getState().project;
+    const result = store.putFile({ kind: 'css', path: 'a.css', content: 'x'.repeat(5000) });
+    expect(result.ok).toBe(false);
+    expect(store.getState().project).toBe(before);
+  });
+
   test('remove and rename', () => {
     const store = make();
     expect(store.removeFile('nope.css')).toEqual({ ok: false, error: 'no file "nope.css"' });

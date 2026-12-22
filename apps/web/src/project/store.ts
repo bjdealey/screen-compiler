@@ -1,6 +1,8 @@
 import {
   LIMITS,
+  checkLimits,
   initialProps,
+  projectFileSchema,
   projectSettingsSchema,
   renameFile as renameProjectFile,
   screenComponentName,
@@ -9,6 +11,7 @@ import {
   type ComponentSpec,
   type GroupNode,
   type InstanceNode,
+  type Limits,
   type LayoutNode,
   type NodeId,
   type Project,
@@ -59,8 +62,8 @@ export type ActionResult<T extends object = object> =
 export interface EditorStoreOptions {
   /** Makes node and screen ids. Defaults to `crypto.randomUUID`. */
   newId?: () => string;
-  /** Node and depth limits for tree actions. Defaults to LIMITS. */
-  limits?: TreeLimits;
+  /** Node, depth, file and size limits. Whatever is missing comes from LIMITS. */
+  limits?: TreeLimits & Partial<Limits>;
   /** How many changes undo reaches back. At least 100. */
   historyLimit?: number;
 }
@@ -165,6 +168,7 @@ function copyName(name: string, screens: Screen[]): string {
 export function createEditorStore(initial: Project, options: EditorStoreOptions = {}): EditorStore {
   const newId = options.newId ?? (() => crypto.randomUUID());
   const limits = options.limits ?? LIMITS;
+  const allLimits: Limits = { ...LIMITS, ...options.limits };
   const historyLimit = options.historyLimit ?? HISTORY_LIMIT;
 
   let history: History<Project> = createHistory(initial);
@@ -301,13 +305,26 @@ export function createEditorStore(initial: Project, options: EditorStoreOptions 
     },
     deleteNode: (id) => editTree((root) => deleteNode(root, id, limits)),
 
-    putFile(file) {
+    putFile(input) {
+      const parsed = projectFileSchema.safeParse(input);
+      if (!parsed.success) {
+        return fail(`the file isn't valid: ${parsed.error.issues[0]?.message ?? 'unknown'}`);
+      }
+      const file = parsed.data;
       const files = state.project.files;
       const exists = files.some((f) => f.path === file.path);
-      change({
+      const next: Project = {
         ...state.project,
         files: exists ? files.map((f) => (f.path === file.path ? file : f)) : [...files, file],
-      });
+      };
+      const problem = checkLimits(next, allLimits).find(
+        (p) =>
+          p.kind === 'TOO_MANY_FILES' ||
+          p.kind === 'FILE_TOO_LARGE' ||
+          p.kind === 'PROJECT_TOO_LARGE',
+      );
+      if (problem) return fail(problem.message);
+      change(next);
       return { ok: true };
     },
     removeFile(path) {

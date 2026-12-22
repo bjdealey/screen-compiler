@@ -6,6 +6,7 @@ import {
   type AnalysisInput,
   type RealFileSystem,
 } from './host.ts';
+import { findFunctionNode, isJsxLike, readProps, unwrap, type ReadProps } from './props.ts';
 
 export interface ComponentsResult {
   /** Sorted by name, then by file. */
@@ -13,9 +14,6 @@ export interface ComponentsResult {
   /** The syntax errors of the uploaded files. */
   diagnostics: Diagnostic[];
 }
-
-const REACT_TYPES = /[\\/]@types[\\/]react[\\/]/;
-const ELEMENT_TYPES = new Set(['Element', 'ReactElement', 'ReactPortal']);
 
 /** "sign-in_card.tsx" gives "SignInCard". */
 function pascalCase(fileName: string): string {
@@ -26,34 +24,6 @@ function pascalCase(fileName: string): string {
     .filter((word) => word !== '')
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
     .join('');
-}
-
-/** True for JSX.Element, ReactElement or ReactNode (which includes them), alone or in a union. */
-function isJsxLike(type: ts.Type): boolean {
-  const members = type.isUnion() ? type.types : [type];
-  return members.some((member) => {
-    const symbol = member.getSymbol();
-    return (
-      symbol !== undefined &&
-      ELEMENT_TYPES.has(symbol.name) &&
-      (symbol.declarations ?? []).some((declaration) =>
-        REACT_TYPES.test(declaration.getSourceFile().fileName),
-      )
-    );
-  });
-}
-
-function unwrap(expression: ts.Expression): ts.Expression {
-  let current = expression;
-  while (
-    ts.isParenthesizedExpression(current) ||
-    ts.isAsExpression(current) ||
-    ts.isNonNullExpression(current) ||
-    ts.isSatisfiesExpression(current)
-  ) {
-    current = current.expression;
-  }
-  return current;
 }
 
 function expressionHasJsx(expression: ts.Expression): boolean {
@@ -146,9 +116,9 @@ function diagnosticOf(path: AppPath, sourceFile: ts.SourceFile, d: ts.Diagnostic
 
 /**
  * Every exported component of the uploaded source files: a capitalised exported function or
- * const that returns JSX or is typed as a React component, named or default. Props and children
- * are read by a later step; here each component has its name, import kind, description, and the
- * problems of its file (SOURCE_ERROR) and its props type (NO_PROPS_TYPE).
+ * const that returns JSX or is typed as a React component, named or default. Each has its name, import kind,
+ * description, props and children setting, and the problems of its file (SOURCE_ERROR) and its
+ * props type (NO_PROPS_TYPE). Built defaults come from a later step.
  */
 export function findComponents(
   input: AnalysisInput,
@@ -196,6 +166,7 @@ export function findComponents(
       if (signature === undefined) continue;
 
       const problems: ComponentProblem[] = [];
+      let read: ReadProps = { props: [], children: 'none' };
       if (syntax.length > 0) {
         problems.push({
           code: 'SOURCE_ERROR',
@@ -218,6 +189,8 @@ export function findComponents(
             code: 'NO_PROPS_TYPE',
             message: `The props type of ${name} can't be read, so it is treated as taking no props.`,
           });
+        } else if (propsType !== undefined) {
+          read = readProps(program, propsType, declaration, findFunctionNode(declaration));
         }
       }
 
@@ -227,8 +200,8 @@ export function findComponents(
         name,
         importKind,
         ...(description === undefined ? {} : { description }),
-        props: [],
-        children: 'none',
+        props: read.props,
+        children: read.children,
         problems,
         unresolvedImports: [],
       });

@@ -16,6 +16,13 @@ screen's export. `fixtures/app` is a small Vite app for the visual check (see be
 and so does `fixtures/components/styles/tailwind.css` for Prettier (it keeps the double quotes in
 `@import "tailwindcss"`).
 
+## The 50-file fixture
+
+`fixtures/large` is a small shop-admin component library of 50 source and CSS files, uploaded the
+same way as `fixtures/components`. `e2e/api.spec.ts` times `/api/analyze` on it. It analyzes with
+no diagnostics or problems (`e2e/support/fixtures.test.ts`). Keep it at 50 files, or the time
+budget measures something else.
+
 ## The fixture app
 
 `fixtures/app` is a minimal Vite React app that shows one exported fixture screen, picked by

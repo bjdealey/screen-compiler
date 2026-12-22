@@ -19,8 +19,11 @@ function webBuild(...files: string[]): string {
 }
 
 const pools: WorkerPool[] = [];
-afterAll(async () => {
-  await Promise.all(pools.map((pool) => pool.close()));
+// A pool is closed as soon as its test ends, so its workers stop taking CPU from other files.
+afterEach(async () => {
+  await Promise.all(pools.splice(0).map((pool) => pool.close()));
+});
+afterAll(() => {
   for (const directory of directories) rmSync(directory, { recursive: true, force: true });
 });
 

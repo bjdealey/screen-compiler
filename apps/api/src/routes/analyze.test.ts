@@ -10,7 +10,7 @@ import {
   type AnalyzeResponse,
   type ApiError,
 } from '@screen-compiler/shared';
-import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { fixtureRequest } from '../analyze/fixtureFiles.ts';
 import { createApp, type AnalysisPool } from '../app.ts';
 import { WorkerPool, type PoolOptions } from '../jobs/pool.ts';
@@ -38,15 +38,34 @@ async function errorOf(res: Response) {
 
 const source = (path: string, content: string) => ({ kind: 'source' as const, path, content });
 
+// Closed after each test: a pool replaces every worker it uses, and each replacement warms up,
+// which would slow the test files running beside this one.
 const pools: WorkerPool[] = [];
 function makePool(options: PoolOptions = {}): WorkerPool {
   const pool = new WorkerPool(options);
   pools.push(pool);
   return pool;
 }
-afterAll(async () => {
-  await Promise.all(pools.map((pool) => pool.close()));
+afterEach(async () => {
+  await Promise.all(pools.splice(0).map((pool) => pool.close()));
 });
+
+/**
+ * The route with its job run on this thread, the way a worker runs it: the real handlers, loaded
+ * (warm-up included) and called through runJob. For what doesn't depend on there being a worker.
+ */
+async function appInThread() {
+  const { handlers } = await import('../jobs/handlers.ts');
+  const pool: AnalysisPool = {
+    warm: true,
+    run: async <T>(_clientKey: string, kind: string, payload: unknown) => {
+      const message = await runJob(handlers, { id: 1, kind, payload });
+      if (!message.ok) throw new Error(message.message);
+      return message.result as T;
+    },
+  };
+  return createApp({ release, pool });
+}
 
 /** The route on the real pool, running one of the pool's test kinds in place of analysis. */
 function appRunning(pool: WorkerPool, kind: string, payload: unknown = null) {
@@ -60,16 +79,11 @@ function appRunning(pool: WorkerPool, kind: string, payload: unknown = null) {
 }
 
 describe('POST /api/analyze', () => {
-  let app: ReturnType<typeof createApp>;
-  beforeAll(() => {
-    app = createApp({ release, pool: makePool() });
-  });
-
   test('analyzes the fixture components in a worker', async () => {
     const request = fixtureRequest();
     request.files.push(source('src/types/global.d.ts', 'declare const BUILD: string;\n'));
 
-    const res = await post(app, request);
+    const res = await post(createApp({ release, pool: makePool({ size: 1 }) }), request);
 
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toBe('application/json; charset=utf-8');
@@ -95,7 +109,7 @@ describe('POST /api/analyze', () => {
   test('sorts components of the same name by file', async () => {
     const card = 'export function Card() {\n  return <div />;\n}\n';
     const badge = 'export function Badge() {\n  return <span />;\n}\n';
-    const res = await post(app, {
+    const res = await post(await appInThread(), {
       ...empty,
       files: [source('src/b/Card.tsx', card), source('src/a/Card.tsx', card + badge)],
     });
@@ -116,7 +130,7 @@ describe('POST /api/analyze', () => {
   ])(
     'answers 200 with diagnostics for %s',
     async (_name, content) => {
-      const res = await post(app, {
+      const res = await post(await appInThread(), {
         ...empty,
         files: [source('src/Broken.tsx', content)],
       });
@@ -153,7 +167,10 @@ describe('POST /api/analyze', () => {
     async (_name, path, content) => {
       const good = source('src/Good.tsx', 'export function Good() {\n  return <div />;\n}\n');
 
-      const res = await post(app, { ...empty, files: [source(path, content), good] });
+      const res = await post(await appInThread(), {
+        ...empty,
+        files: [source(path, content), good],
+      });
 
       expect(res.status).toBe(200);
       const body = analyzeResponseSchema.parse(await res.json());
@@ -167,7 +184,7 @@ describe('POST /api/analyze', () => {
   );
 
   test('answers 200 with a diagnostic for CSS nested too deeply to parse safely', async () => {
-    const res = await post(app, {
+    const res = await post(await appInThread(), {
       ...empty,
       files: [{ kind: 'css', path: 'src/deep.css', content: '.a{'.repeat(20_000) }],
     });
@@ -178,7 +195,7 @@ describe('POST /api/analyze', () => {
   }, 20_000);
 
   test('answers 200 with a diagnostic for CSS that does not parse', async () => {
-    const res = await post(app, {
+    const res = await post(await appInThread(), {
       ...empty,
       files: [{ kind: 'css', path: 'src/broken.css', content: '.a { color: red; } }}} @@@ {' }],
     });
@@ -379,19 +396,12 @@ describe('POST /api/analyze writes nothing', () => {
         })
         .map(([name]) => name);
 
-    // Spies can't reach into a worker thread, so the job runs on this one, the way a worker
-    // runs it: the real handlers, loaded (warm-up included) and called through runJob.
-    const { handlers } = await import('../jobs/handlers.ts');
-    const pool: AnalysisPool = {
-      warm: true,
-      run: async <T>(_clientKey: string, kind: string, payload: unknown) => {
-        const message = await runJob(handlers, { id: 1, kind, payload });
-        if (!message.ok) throw new Error(message.message);
-        return message.result as T;
-      },
-    };
+    // Spies can't reach into a worker thread, so the job runs on this one. The handlers are
+    // loaded afresh, so that the warm-up is watched too.
+    vi.resetModules();
+    const app = await appInThread();
 
-    const res = await post(createApp({ release, pool }), fixtureRequest());
+    const res = await post(app, fixtureRequest());
 
     expect(res.status).toBe(200);
     expect(((await res.json()) as AnalyzeResponse).components.length).toBeGreaterThan(0);

@@ -227,13 +227,15 @@ export class WorkerPool {
       resourceLimits: { maxOldGenerationSizeMb: this.limits.heapMb },
     });
     this.spawned += 1;
-    worker.unref(); // an idle worker never keeps the server alive
     const slot: Slot = { worker, ready: false, dead: false };
     worker.on('message', (message: WorkerMessage) => this.onMessage(slot, message));
     worker.on('error', (error: Error & { code?: string }) => {
       this.lose(slot, error.code === 'ERR_WORKER_OUT_OF_MEMORY' ? 'memory' : 'crash');
     });
     worker.on('exit', () => this.lose(slot, 'crash'));
+    // An idle worker never keeps the server alive. This has to follow the listeners: adding the
+    // 'message' one refs the worker's port again.
+    worker.unref();
     // A handlers module that never finishes loading would otherwise hold this slot for ever.
     slot.startupTimer = setTimeout(() => this.lose(slot, 'crash'), this.limits.startupTimeoutMs);
     slot.startupTimer.unref();
@@ -248,6 +250,9 @@ export class WorkerPool {
     const message: JobMessage = { id: slot.job.id, kind: job.kind, payload: job.payload };
     try {
       slot.worker.postMessage(message);
+      // A job does hold the process until it is answered. Its worker may still be starting, and
+      // the startup timer alone would not.
+      slot.worker.ref();
     } catch {
       // The payload can't be sent (it isn't cloneable). The worker is untouched and stays free.
       clearTimeout(slot.job.timer);

@@ -54,3 +54,15 @@ export function serve(port: MessagePort, handlers: JobHandlers): void {
   });
   port.postMessage({ ready: true } satisfies ReadyMessage);
 }
+
+/**
+ * The whole life of a pool worker: load the handlers module named in its data, then serve its
+ * kinds on the port to the main thread.
+ */
+export async function startWorker(port: MessagePort | null, data: unknown): Promise<void> {
+  if (!port) throw new Error('worker.ts runs inside a worker_threads worker');
+  const { handlers } = (await import(String((data as { handlers: string }).handlers))) as {
+    handlers: JobHandlers;
+  };
+  serve(port, handlers);
+}

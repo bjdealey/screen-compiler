@@ -1,6 +1,13 @@
 import { MessageChannel } from 'node:worker_threads';
-import { describe, expect, test } from 'vitest';
-import { JOB_FAILED, runJob, serve, type JobHandlers, type WorkerMessage } from './run.ts';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import {
+  JOB_FAILED,
+  runJob,
+  serve,
+  startWorker,
+  type JobHandlers,
+  type WorkerMessage,
+} from './run.ts';
 import { handlers as apiHandlers } from './handlers.ts';
 import { handlers as testHandlers } from './testJobs.ts';
 
@@ -112,7 +119,80 @@ describe('serve', () => {
   });
 });
 
+describe('startWorker', () => {
+  test('loads the handlers module named in its data, then serves them on its port', async () => {
+    const { port1, port2 } = new MessageChannel();
+    const next = () =>
+      new Promise<WorkerMessage>((resolve) => {
+        port1.once('message', (message: WorkerMessage) => resolve(message));
+      });
+    const ready = next();
+    await startWorker(port2, { handlers: new URL('./testJobs.ts', import.meta.url).href });
+    await expect(ready).resolves.toEqual({ ready: true });
+
+    const answer = next();
+    port1.postMessage({ id: 11, kind: 'echo', payload: 'loaded' });
+    await expect(answer).resolves.toEqual({ id: 11, ok: true, result: 'loaded' });
+    port1.close();
+    port2.close();
+  });
+
+  test('the worker entry refuses to run without a parent port', async () => {
+    await expect(import('./worker.ts')).rejects.toThrow('inside a worker_threads worker');
+  });
+});
+
 describe('the test job kinds', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  const heartbeat = () => new Int32Array(new SharedArrayBuffer(4));
+
+  test('slow beats once per turn of a loop that never ends by itself', () => {
+    const beat = heartbeat();
+    const add = Atomics.add.bind(Atomics);
+    let turns = 0;
+    // The only way out of the loop on this thread is for something inside it to throw.
+    vi.spyOn(Atomics, 'add').mockImplementation(((array: Int32Array, i: number, n: number) => {
+      if (turns === 1_000) throw new Error('enough turns');
+      turns += 1;
+      return add(array, i, n);
+    }) as typeof Atomics.add);
+    expect(() => testHandlers.slow?.({ heartbeat: beat.buffer })).toThrow('enough turns');
+    expect(Atomics.load(beat, 0)).toBe(1_000);
+  });
+
+  test('linger returns at once and keeps beating every 5 ms', () => {
+    vi.useFakeTimers();
+    const beat = heartbeat();
+    expect(testHandlers.linger?.({ heartbeat: beat.buffer })).toBe('returned');
+    expect(Atomics.load(beat, 0)).toBe(1);
+    vi.advanceTimersByTime(15);
+    expect(Atomics.load(beat, 0)).toBe(4);
+  });
+
+  test('crash exits the thread it runs on with code 3', () => {
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+    void testHandlers.crash?.(null);
+    expect(exit).toHaveBeenCalledExactlyOnceWith(3);
+  });
+
+  test('throwsInput quotes its input in what it throws', () => {
+    expect(() => testHandlers.throwsInput?.('export const secret = 1')).toThrow(
+      new TypeError('unexpected token in export const secret = 1'),
+    );
+  });
+
+  test('the slow-loading module takes its time, then exports the same kinds', async () => {
+    const started = performance.now();
+    const { handlers: slowLoaded } = await import('./slowLoadJobs.ts');
+    // Its timer is 600 ms; a little under, as a timer may fire a hair early.
+    expect(performance.now() - started).toBeGreaterThanOrEqual(550);
+    expect(slowLoaded).toBe(testHandlers);
+  });
+
   test('the well-behaved ones answer in-process', async () => {
     const run = (kind: string, payload: unknown) =>
       runJob(testHandlers, { id: 1, kind, payload }).then((m) => (m.ok ? m.result : m.message));

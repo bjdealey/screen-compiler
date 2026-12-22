@@ -3,6 +3,7 @@ import { Hono, type Context } from 'hono';
 import { CONTRACT_HEADER, CONTRACT_VERSION } from '@screen-compiler/shared';
 import type { Release } from '../../../scripts/release.ts';
 import { ApiFailure, internalError, validate, type BodySchema } from './errors.ts';
+import { BusyMonitor, hashClientKey, logPath, type RequestLogEntry } from './requestLog.ts';
 import {
   DEFAULT_LIMITS,
   RateLimiter,
@@ -18,6 +19,10 @@ export interface AppOptions {
   /** The built SPA (apps/web/dist), relative to the working directory. Omit to serve no files. */
   webDist?: string;
   onError?: (error: unknown) => void;
+  /** Gets one entry per /api/* request. Left out, nothing is logged. */
+  log?: (entry: RequestLogEntry) => void;
+  /** Gets the fixed message sent when the API is answering 503 a lot. */
+  onBusy?: (message: string) => void;
   /** Tests may inject smaller limits. */
   limits?: Partial<RequestLimits>;
   /** The clock the rate limit reads, in ms. Tests inject their own. */
@@ -25,12 +30,19 @@ export interface AppOptions {
 }
 
 /** What the /api/* checks leave for a route: who is asking, and the body they sent, parsed. */
-export type ApiEnv = { Variables: { clientKey: string; body: unknown } };
+export type ApiEnv = {
+  Variables: { clientKey: string; body: unknown; bodyBytes?: number; fileCount?: number };
+};
 
 const BODY_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 function isApiPath(path: string): boolean {
   return path === '/api' || path.startsWith('/api/');
+}
+
+function countFiles(body: unknown): number {
+  const files = typeof body === 'object' && body !== null ? (body as { files?: unknown }).files : 0;
+  return Array.isArray(files) ? files.length : 0;
 }
 
 function socketAddress(c: Context): string | undefined {
@@ -48,10 +60,11 @@ export function requestBody<T>(c: Context<ApiEnv>, schema: BodySchema<T>): T {
 }
 
 /** The whole product behind one Railway service: /healthz, /api/* and the SPA. */
-export function createApp({ release, webDist, onError, limits, now }: AppOptions) {
+export function createApp({ release, webDist, onError, log, onBusy, limits, now }: AppOptions) {
   const app = new Hono<ApiEnv>();
   const effective: RequestLimits = { ...DEFAULT_LIMITS, ...limits };
   const rateLimiter = new RateLimiter(effective.requestsPerMinute, now);
+  const busy = new BusyMonitor((message) => onBusy?.(message), now);
 
   // Railway switches traffic to a new deploy only after this returns 2xx; the release smoke
   // check waits until it reports the SHA it just deployed.
@@ -65,6 +78,26 @@ export function createApp({ release, webDist, onError, limits, now }: AppOptions
   const apiGuard = async (c: Context<ApiEnv>, next: () => Promise<void>) => {
     await next();
     c.res.headers.set('Cache-Control', 'no-store');
+  };
+
+  // Runs outside everything else, so it sees the final status of answers the checks and the
+  // error handler made too. It logs what the request was, never what it held.
+  const requestLog = async (c: Context<ApiEnv>, next: () => Promise<void>) => {
+    const started = performance.now();
+    await next();
+    const status = c.res.status;
+    busy.record(status);
+    if (!log) return;
+    const declared = Number(c.req.header('content-length'));
+    log({
+      method: c.req.method,
+      path: logPath(c.req.path),
+      status,
+      durationMs: Math.round(performance.now() - started),
+      bodyBytes: c.get('bodyBytes') ?? (Number.isFinite(declared) ? declared : 0),
+      fileCount: c.get('fileCount') ?? 0,
+      client: hashClientKey(c.get('clientKey') ?? 'unknown'),
+    });
   };
 
   const apiChecks = async (c: Context<ApiEnv>, next: () => Promise<void>) => {
@@ -100,6 +133,8 @@ export function createApp({ release, webDist, onError, limits, now }: AppOptions
       } catch {
         throw new ApiFailure('INVALID_JSON', 'The request body isn’t valid JSON.');
       }
+      c.set('bodyBytes', Buffer.byteLength(text));
+      c.set('fileCount', countFiles(body));
       checkFileLimits(body, effective);
       c.set('body', body);
     }
@@ -107,6 +142,7 @@ export function createApp({ release, webDist, onError, limits, now }: AppOptions
   };
 
   // '/api/*' also matches '/api' itself, so register once or the checks run twice.
+  app.use('/api/*', requestLog);
   app.use('/api/*', apiGuard);
   app.use('/api/*', apiChecks);
 

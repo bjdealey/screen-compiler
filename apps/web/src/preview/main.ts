@@ -4,6 +4,7 @@ import {
   type EditorToPreview,
   type PreviewToEditor,
 } from '@screen-compiler/shared';
+import { createMessageHandler } from './loader.ts';
 
 // This is the entry of /preview.html, the sandboxed frame that runs the owner's components.
 // It must never import Sentry: errors from uploaded code stay in the browser.
@@ -39,4 +40,10 @@ export function startPreview(
 
 // In a frame, `parent` is the editor. Opened on its own, `parent` is the window itself and there
 // is nobody to talk to.
-if (typeof window !== 'undefined' && window.parent !== window) startPreview(window);
+if (typeof window !== 'undefined' && window.parent !== window) {
+  const parent = window.parent;
+  startPreview(
+    window,
+    createMessageHandler({ post: (message) => parent.postMessage(message, '*') }),
+  );
+}

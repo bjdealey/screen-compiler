@@ -232,3 +232,55 @@
 .inspector-unset {
   font-size: 0.75rem;
 }
+
+.layers-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  align-items: center;
+}
+.layers-toolbar select {
+  min-width: 0;
+  max-width: 100%;
+}
+.layers-help,
+.layers-empty {
+  margin: 0.25rem 0;
+  color: #52525b;
+  font-size: 0.75rem;
+}
+.layers-problem {
+  margin: 0.25rem 0;
+  color: #991b1b;
+  font-size: 0.8125rem;
+}
+.layers-tree {
+  margin-top: 0.25rem;
+  font-size: 0.8125rem;
+}
+.layers-row {
+  padding-block: 0.125rem;
+  padding-right: 0.25rem;
+  border: 2px solid transparent;
+  cursor: default;
+}
+.layers-row[draggable='true'] {
+  cursor: grab;
+}
+.layers-row-selected {
+  background: #dbeafe;
+  font-weight: 600;
+}
+.layers-row:focus-visible {
+  outline: 2px solid #1d4ed8;
+  outline-offset: -2px;
+}
+.layers-row[data-drop='before'] {
+  border-top-color: #1d4ed8;
+}
+.layers-row[data-drop='after'] {
+  border-bottom-color: #1d4ed8;
+}
+.layers-row[data-drop='inside'] {
+  border-color: #1d4ed8;
+}

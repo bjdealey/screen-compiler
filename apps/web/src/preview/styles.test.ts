@@ -164,7 +164,7 @@ describe('Tailwind', () => {
   });
 
   it('gives the tailwind styles to the runtime with their @theme, not as plain css', async () => {
-    const loadTailwind = vi.fn(() => Promise.resolve());
+    const loadTailwind = vi.fn(() => Promise.resolve(null));
     const start = createStyleStarter(document, { loadTailwind });
     const require = start(
       loadMessage({
@@ -188,7 +188,7 @@ describe('Tailwind', () => {
   });
 
   it('loads the runtime once for any number of tailwind styles', () => {
-    const loadTailwind = vi.fn(() => Promise.resolve());
+    const loadTailwind = vi.fn(() => Promise.resolve(null));
     const start = createStyleStarter(document, { loadTailwind });
     const require = start(
       loadMessage({
@@ -202,7 +202,7 @@ describe('Tailwind', () => {
   });
 
   it('never loads the runtime when tailwind is off', () => {
-    const loadTailwind = vi.fn(() => Promise.resolve());
+    const loadTailwind = vi.fn(() => Promise.resolve(null));
     const start = createStyleStarter(document, { loadTailwind });
     start(loadMessage({ tailwind: false, styles: [tw], globalStyles: ['app.css'] }));
     expect(loadTailwind).not.toHaveBeenCalled();
@@ -210,7 +210,7 @@ describe('Tailwind', () => {
   });
 
   it('loads the runtime once when tailwind is on, even if no style is marked', () => {
-    const loadTailwind = vi.fn(() => Promise.resolve());
+    const loadTailwind = vi.fn(() => Promise.resolve(null));
     const start = createStyleStarter(document, { loadTailwind });
     start(
       loadMessage({ tailwind: true, styles: [style('a.css', 'a{}')], globalStyles: ['a.css'] }),
@@ -221,7 +221,7 @@ describe('Tailwind', () => {
   it('drops the at-rules the browser build rejects, and reports the file', () => {
     const onStyleError = vi.fn();
     const start = createStyleStarter(document, {
-      loadTailwind: () => Promise.resolve(),
+      loadTailwind: () => Promise.resolve(null),
       onStyleError,
     });
     const css = [
@@ -253,7 +253,7 @@ describe('Tailwind', () => {
   it('keeps the imports the browser build handles and reports nothing', () => {
     const onStyleError = vi.fn();
     const start = createStyleStarter(document, {
-      loadTailwind: () => Promise.resolve(),
+      loadTailwind: () => Promise.resolve(null),
       onStyleError,
     });
     const css = [
@@ -300,7 +300,7 @@ describe('Tailwind', () => {
     const sheet = document.createElement('style');
     const loadTailwind = vi.fn(() => {
       document.head.append(sheet);
-      return Promise.resolve();
+      return Promise.resolve(sheet);
     });
     const start = createStyleStarter(document, { loadTailwind });
     const require = start(
@@ -325,7 +325,7 @@ describe('Tailwind', () => {
     const sheet = document.createElement('style');
     const loadTailwind = vi.fn(() => {
       document.head.append(sheet);
-      return Promise.resolve();
+      return Promise.resolve(sheet);
     });
     const start = createStyleStarter(document, { loadTailwind });
     const require = start(
@@ -344,8 +344,97 @@ describe('Tailwind', () => {
     ]);
   });
 
+  it('puts the sheet right after the entry when another global follows it', async () => {
+    const sheet = document.createElement('style');
+    const start = createStyleStarter(document, {
+      loadTailwind: () => {
+        document.head.append(sheet);
+        return Promise.resolve(sheet);
+      },
+    });
+    start(
+      loadMessage({
+        tailwind: true,
+        styles: [tw, style('reset.css', 'r{}')],
+        globalStyles: ['app.css', 'reset.css'],
+      }),
+    );
+    await vi.waitFor(() => expect(sheet.parentElement).toBe(document.head));
+    expect([...document.head.children].map((el) => el.getAttribute('data-path') ?? el)).toEqual([
+      'app.css',
+      sheet,
+      'reset.css',
+    ]);
+  });
+
+  it('puts the sheet right after an entry that a module requires after other css', async () => {
+    const sheet = document.createElement('style');
+    const start = createStyleStarter(document, {
+      loadTailwind: () => {
+        document.head.append(sheet);
+        return Promise.resolve(sheet);
+      },
+    });
+    const require = start(
+      loadMessage({
+        tailwind: true,
+        styles: [style('g.css', 'g{}'), style('card.css', 'c{}'), tw, style('later.css', 'l{}')],
+        globalStyles: ['g.css'],
+      }),
+    );
+    require('card.css');
+    require('app.css');
+    require('later.css');
+    await vi.waitFor(() => expect(sheet.parentElement).toBe(document.head));
+    expect([...document.head.children].map((el) => el.getAttribute('data-path') ?? el)).toEqual([
+      'g.css',
+      'card.css',
+      'app.css',
+      sheet,
+      'later.css',
+    ]);
+  });
+
+  it('moves only the sheet the runtime reports, not another style that arrived first', async () => {
+    const hoisted = document.createElement('style');
+    hoisted.setAttribute('data-hoisted', '');
+    const own = document.createElement('style');
+    own.setAttribute('data-own', '');
+    const sheet = document.createElement('style');
+    let finish: () => void = () => {};
+    const start = createStyleStarter(document, {
+      loadTailwind: () =>
+        new Promise<Element | null>((resolve) => {
+          finish = () => {
+            document.head.append(sheet);
+            resolve(sheet);
+          };
+        }),
+    });
+    const require = start(
+      loadMessage({
+        tailwind: true,
+        styles: [tw, style('card.css', 'c{}')],
+        globalStyles: ['app.css'],
+      }),
+    );
+    // A React 19 hoisted style goes first in the head; a module appends its own when it runs.
+    document.head.prepend(hoisted);
+    require('card.css');
+    document.head.append(own);
+    finish();
+    await vi.waitFor(() => expect(sheet.parentElement).toBe(document.head));
+    expect(
+      [...document.head.children].map(
+        (el) => el.getAttribute('data-path') ?? el.getAttributeNames()[0] ?? 'runtime',
+      ),
+    ).toEqual(['data-hoisted', 'app.css', 'runtime', 'card.css', 'data-own']);
+    expect(document.head.contains(hoisted)).toBe(true);
+    expect(document.head.contains(own)).toBe(true);
+  });
+
   it('leaves the anchor in place when the runtime adds no sheet', async () => {
-    const start = createStyleStarter(document, { loadTailwind: () => Promise.resolve() });
+    const start = createStyleStarter(document, { loadTailwind: () => Promise.resolve(null) });
     start(loadMessage({ tailwind: true, styles: [tw], globalStyles: ['app.css'] }));
     await Promise.resolve();
     expect(document.head.querySelectorAll('[data-tailwind-output]')).toHaveLength(1);
@@ -385,6 +474,37 @@ describe('Tailwind', () => {
       const css = document.head.children[1]?.textContent ?? '';
       expect(css).toContain('color: red');
     });
+  });
+
+  it('keeps a style a module injects while the real runtime loads where it is', async () => {
+    const entry = style('app.css', '@import "tailwindcss"; .card{color:red}', { tailwind: true });
+    const handle = createMessageHandler({ post: vi.fn() }, () => {}, createStyleStarter(document));
+    handle(
+      loadMessage({
+        tailwind: true,
+        modules: [
+          {
+            path: 'card.tsx',
+            code: `require('./card.css');
+              const own = document.createElement('style');
+              own.setAttribute('data-own', '');
+              document.head.append(own);
+              exports.default = 1;`,
+            imports: { './card.css': { kind: 'file', path: 'card.css' } },
+          },
+        ],
+        styles: [entry, style('card.css', '.card{color:blue}')],
+        globalStyles: ['app.css'],
+        components: [
+          { ref: { file: 'card.tsx', exportName: 'default' }, name: 'Card', unresolvedImports: [] },
+        ],
+      }),
+    );
+    await vi.waitFor(() => expect(document.head.children).toHaveLength(4));
+    const order = [...document.head.children].map(
+      (el) => el.getAttribute('data-path') ?? (el.hasAttribute('data-own') ? 'own' : 'runtime'),
+    );
+    expect(order).toEqual(['app.css', 'runtime', 'card.css', 'own']);
   });
 
   it('reports a runtime that fails to load', async () => {

@@ -10,8 +10,11 @@ import type { LoadMessage } from './loader.ts';
 export type StyleStarter = (message: LoadMessage) => (path: AppPath) => void;
 
 export interface StyleOptions {
-  /** Loads the Tailwind runtime. Called at most once per frame, and only when it's needed. */
-  loadTailwind?: () => Promise<unknown>;
+  /**
+   * Loads the Tailwind runtime and resolves to the `<style>` it wrote to the head, or null if it
+   * wrote none. Called at most once per frame, and only when it's needed.
+   */
+  loadTailwind?: () => Promise<Element | null>;
   /** Called when the runtime fails to load. */
   onTailwindError?: (message: string) => void;
   /** Called with a file's path when part of it can't run in the preview and was dropped. */
@@ -37,7 +40,8 @@ const UNSUPPORTED_RULE = new RegExp(
 const FIRST_STRING = /^\s*(?:"([^"]*)"|'([^']*)')/;
 const BROWSER_IMPORT = /^tailwindcss(?:\/(?:preflight|theme|utilities)(?:\.css)?)?$/;
 
-const defaultLoadTailwind = (): Promise<unknown> => import('./tailwind.ts');
+const defaultLoadTailwind = (): Promise<Element | null> =>
+  import('./tailwind.ts').then((runtime) => runtime.sheet);
 
 /** A CSS string literal, so that any data URL is a safe `url()` argument. */
 function cssString(value: string): string {
@@ -101,13 +105,11 @@ export function createStyleStarter(doc: Document, options: StyleOptions = {}): S
   const requestTailwind = (): void => {
     if (tailwindRequested) return;
     tailwindRequested = true;
-    const before = new Set(doc.head.querySelectorAll('style'));
     loadTailwind().then(
-      () => {
-        const sheet = [...doc.head.querySelectorAll('style')].find(
-          (el) => !before.has(el) && el !== anchor && !el.hasAttribute('data-path'),
-        );
-        if (sheet !== undefined && anchor.isConnected) anchor.replaceWith(sheet);
+      (sheet) => {
+        // Only the sheet the runtime itself reports moves: any other style that reached the head
+        // meanwhile (a hoisted `<style precedence>`, a module's own) stays where it is.
+        if (sheet !== null && sheet !== anchor && anchor.isConnected) anchor.replaceWith(sheet);
       },
       (error: unknown) => {
         options.onTailwindError?.(error instanceof Error ? error.message : String(error));

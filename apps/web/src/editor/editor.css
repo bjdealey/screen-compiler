@@ -392,3 +392,57 @@
 .project-menu-notice p {
   margin: 0;
 }
+
+.export-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(24, 24, 27, 0.5);
+  font-family: system-ui, sans-serif;
+}
+.export-dialog {
+  box-sizing: border-box;
+  width: min(48rem, 100%);
+  max-height: 100%;
+  overflow: auto;
+  padding: 1rem;
+  background: #fff;
+  border-radius: 0.25rem;
+}
+.export-dialog h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.125rem;
+}
+.export-dialog h3 {
+  margin: 0.5rem 0 0.25rem;
+  font-size: 0.875rem;
+}
+.export-dialog button {
+  margin-right: 0.5rem;
+}
+.export-diagnostics {
+  max-height: 10rem;
+  overflow: auto;
+  margin: 0;
+  padding-left: 1.5rem;
+  font-size: 0.8125rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.export-diagnostics [data-severity='error'],
+.export-error {
+  color: #991b1b;
+}
+.export-diagnostics [data-severity='warning'] {
+  color: #92400e;
+}
+.export-code {
+  max-height: 24rem;
+  overflow: auto;
+  padding: 0.75rem;
+  background: #f4f4f5;
+  font-size: 0.8125rem;
+}

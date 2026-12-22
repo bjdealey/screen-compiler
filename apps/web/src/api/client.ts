@@ -3,10 +3,15 @@ import {
   CONTRACT_VERSION,
   analyzeResponseSchema,
   apiErrorSchema,
+  exportResponseSchema,
   type AnalyzeRequest,
   type AnalyzeResponse,
+  type ExportRequest,
+  type ExportResponse,
   type PathAlias,
   type ProjectFile,
+  type ProjectSettings,
+  type Screen,
   type TextFile,
 } from '@screen-compiler/shared';
 
@@ -16,11 +21,21 @@ export interface AnalyzeInput {
   settings: { aliases: PathAlias[] };
 }
 
-export type AnalyzeResult =
-  | { status: 'ok'; response: AnalyzeResponse }
+/** What exportScreen() needs: the project's files and settings, and one of its screens. */
+export interface ExportInput {
+  files: ProjectFile[];
+  settings: ProjectSettings;
+  screen: Screen;
+}
+
+export type ApiResult<Reply> =
+  | { status: 'ok'; response: Reply }
   /** The API has a newer contract: the owner should reload the editor. */
   | { status: 'outdated' }
   | { status: 'error'; message: string };
+
+export type AnalyzeResult = ApiResult<AnalyzeResponse>;
+export type ExportResult = ApiResult<ExportResponse>;
 
 export interface ClientOptions {
   fetch?: typeof fetch;
@@ -30,21 +45,30 @@ export interface ClientOptions {
 }
 
 export const ANALYZE_URL = '/api/analyze';
+export const EXPORT_URL = '/api/export';
 const DEFAULT_RETRY_SECONDS = 1;
 const MAX_RETRY_SECONDS = 30;
 
 const defaultSleep = (seconds: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, seconds * 1000));
 
-/** The request body: text files and asset paths only, so asset data never leaves the browser. */
-export function buildAnalyzeRequest(input: AnalyzeInput): AnalyzeRequest {
+/** Text files and asset paths only, so asset data never leaves the browser. */
+function splitFiles(all: ProjectFile[]): { files: TextFile[]; assetPaths: string[] } {
   const files: TextFile[] = [];
   const assetPaths: string[] = [];
-  for (const file of input.files) {
+  for (const file of all) {
     if (file.kind === 'asset') assetPaths.push(file.path);
     else files.push(file);
   }
-  return { files, assetPaths, aliases: input.settings.aliases };
+  return { files, assetPaths };
+}
+
+export function buildAnalyzeRequest(input: AnalyzeInput): AnalyzeRequest {
+  return { ...splitFiles(input.files), aliases: input.settings.aliases };
+}
+
+export function buildExportRequest({ files, settings, screen }: ExportInput): ExportRequest {
+  return { ...splitFiles(files), settings, screen };
 }
 
 async function readJson(response: Response): Promise<unknown> {
@@ -68,10 +92,20 @@ function retryAfterSeconds(response: Response, body: unknown): number {
   return Math.min(seconds, MAX_RETRY_SECONDS);
 }
 
-type Attempt =
-  { kind: 'done'; result: AnalyzeResult } | { kind: 'retry'; seconds: number; message: string };
+/** Reads a 200's body, the way a zod schema does. */
+interface ReplySchema<Reply> {
+  safeParse: (body: unknown) => { success: true; data: Reply } | { success: false };
+}
 
-async function attempt(doFetch: typeof fetch, url: string, requestBody: string): Promise<Attempt> {
+type Attempt<Reply> =
+  { kind: 'done'; result: ApiResult<Reply> } | { kind: 'retry'; seconds: number; message: string };
+
+async function attempt<Reply>(
+  doFetch: typeof fetch,
+  url: string,
+  requestBody: string,
+  schema: ReplySchema<Reply>,
+): Promise<Attempt<Reply>> {
   let response: Response;
   try {
     response = await doFetch(url, {
@@ -92,7 +126,7 @@ async function attempt(doFetch: typeof fetch, url: string, requestBody: string):
   const body = await readJson(response);
 
   if (response.ok) {
-    const parsed = analyzeResponseSchema.safeParse(body);
+    const parsed = schema.safeParse(body);
     if (!parsed.success) {
       return {
         kind: 'done',
@@ -116,23 +150,39 @@ async function attempt(doFetch: typeof fetch, url: string, requestBody: string):
 }
 
 /**
- * Sends the project's text files to POST /api/analyze. On 429 or 503 it waits Retry-After and
- * tries once more. It never throws: every outcome is an AnalyzeResult.
+ * POSTs a request body. On 429 or 503 it waits Retry-After and tries once more. It never
+ * throws: every outcome is an ApiResult.
  */
-export async function analyze(
-  input: AnalyzeInput,
-  options: ClientOptions = {},
-): Promise<AnalyzeResult> {
+async function post<Reply>(
+  url: string,
+  request: AnalyzeRequest | ExportRequest,
+  schema: ReplySchema<Reply>,
+  options: ClientOptions,
+): Promise<ApiResult<Reply>> {
   const doFetch = options.fetch ?? ((...args) => fetch(...args));
   const sleep = options.sleep ?? defaultSleep;
-  const url = options.url ?? ANALYZE_URL;
-  const requestBody = JSON.stringify(buildAnalyzeRequest(input));
+  const requestBody = JSON.stringify(request);
 
-  const first = await attempt(doFetch, url, requestBody);
+  const first = await attempt(doFetch, url, requestBody, schema);
   if (first.kind === 'done') return first.result;
 
   await sleep(first.seconds);
-  const second = await attempt(doFetch, url, requestBody);
+  const second = await attempt(doFetch, url, requestBody, schema);
   if (second.kind === 'done') return second.result;
   return { status: 'error', message: second.message };
+}
+
+/** Sends the project's text files to POST /api/analyze. */
+export function analyze(input: AnalyzeInput, options: ClientOptions = {}): Promise<AnalyzeResult> {
+  const url = options.url ?? ANALYZE_URL;
+  return post(url, buildAnalyzeRequest(input), analyzeResponseSchema, options);
+}
+
+/** Asks POST /api/export for one screen's file. */
+export function exportScreen(
+  input: ExportInput,
+  options: ClientOptions = {},
+): Promise<ExportResult> {
+  const url = options.url ?? EXPORT_URL;
+  return post(url, buildExportRequest(input), exportResponseSchema, options);
 }

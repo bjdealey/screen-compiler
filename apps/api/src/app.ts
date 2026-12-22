@@ -5,6 +5,8 @@ import type { Release } from '../../../scripts/release.ts';
 import config from '../../../sentry.config.json' with { type: 'json' };
 import { ApiFailure, internalError, validate, type BodySchema } from './errors.ts';
 import { securityHeaders } from './headers.ts';
+import { readiness } from './health.ts';
+import type { WorkerPool } from './jobs/pool.ts';
 import { BusyMonitor, hashClientKey, logPath, type RequestLogEntry } from './requestLog.ts';
 import {
   DEFAULT_LIMITS,
@@ -15,11 +17,17 @@ import {
   readBodyText,
   type RequestLimits,
 } from './limits.ts';
+import { analyzeRoute } from './routes/analyze.ts';
+
+/** What the app needs of the worker pool. */
+export type AnalysisPool = Pick<WorkerPool, 'run' | 'warm'>;
 
 export interface AppOptions {
   release: Release;
   /** The built SPA (apps/web/dist), relative to the working directory. Omit to serve no files. */
   webDist?: string;
+  /** Runs the analysis jobs. Without one there is no /api/analyze and /healthz stays 503. */
+  pool?: AnalysisPool;
   onError?: (error: unknown) => void;
   /** The Sentry DSN whose ingest origin the editor may connect to. Defaults to sentry.config.json. */
   sentryDsn?: string;
@@ -67,6 +75,7 @@ export function requestBody<T>(c: Context<ApiEnv>, schema: BodySchema<T>): T {
 export function createApp({
   release,
   webDist,
+  pool,
   onError,
   sentryDsn = config.dsn,
   log,
@@ -83,9 +92,20 @@ export function createApp({
 
   // Railway switches traffic to a new deploy only after this returns 2xx; the release smoke
   // check waits until it reports the SHA it just deployed.
+  const checkReadiness = readiness({ webDist, pool });
   app.get('/healthz', (c) => {
     c.header('Cache-Control', 'no-store');
-    return c.json({ status: 'ok', sha: release.sha, version: release.version });
+    const checks = checkReadiness();
+    const ready = checks.webDist && checks.workers;
+    return c.json(
+      {
+        status: ready ? 'ok' : 'starting',
+        sha: release.sha,
+        version: release.version,
+        checks,
+      },
+      ready ? 200 : 503,
+    );
   });
 
   // Every /api/* answer is private and same-origin only: no cache, and no CORS headers (nothing
@@ -93,6 +113,7 @@ export function createApp({
   const apiGuard = async (c: Context<ApiEnv>, next: () => Promise<void>) => {
     await next();
     c.res.headers.set('Cache-Control', 'no-store');
+    c.res.headers.set('Content-Type', 'application/json; charset=utf-8');
   };
 
   // Runs outside everything else, so it sees the final status of answers the checks and the
@@ -160,6 +181,8 @@ export function createApp({
   app.use('/api/*', requestLog);
   app.use('/api/*', apiGuard);
   app.use('/api/*', apiChecks);
+
+  if (pool) app.post('/api/analyze', analyzeRoute(pool));
 
   if (webDist) {
     const files = serveStatic({ root: webDist });

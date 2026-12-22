@@ -1,4 +1,14 @@
+import type { AnalyzeRequest } from '@screen-compiler/shared';
+import { analyze, WARM_UP_REQUEST } from '../analyze/index.ts';
 import type { JobHandlers } from './run.ts';
 
-/** The job kinds the API runs. Analysis and export register here as they are built. */
-export const handlers: JobHandlers = {};
+// A worker says it is ready only once this module has loaded, and each worker runs one job. So
+// the warm-up makes the worker pay for loading TypeScript's libs and React's types, not the
+// request, and a worker that can't analyze never becomes ready.
+analyze(WARM_UP_REQUEST);
+
+/** The job kinds the API runs. Export registers here when it is built. */
+export const handlers: JobHandlers = {
+  // The route has checked the payload against AnalyzeRequest's schema.
+  analyze: (payload) => analyze(payload as AnalyzeRequest),
+};

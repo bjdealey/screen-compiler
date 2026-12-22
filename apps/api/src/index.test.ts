@@ -2,6 +2,8 @@ import { serve } from '@hono/node-server';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 vi.mock('@hono/node-server', () => ({ serve: vi.fn() }));
+// No real workers: these tests are about listening.
+vi.mock('./jobs/pool.ts', () => ({ WorkerPool: vi.fn() }));
 vi.mock('./sentry.ts', () => ({
   initSentry: vi.fn(() => false),
   reportError: vi.fn(),

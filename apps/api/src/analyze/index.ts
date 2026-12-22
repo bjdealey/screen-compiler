@@ -24,14 +24,13 @@ function unparsableDeclarations(files: TextFile[]): AppPath[] {
 }
 
 /**
- * Everything POST /api/analyze answers with, computed in memory from the request alone. The
- * uploaded code is read and compiled, never run. A file that can't be read is a diagnostic, and
- * the rest are still analyzed. It pulls in TypeScript, so only a pool worker imports it.
+ * The uploaded files' components and compiled modules, which analysis and export both start
+ * from. A file TypeScript can't read is emptied in `readable`, not left out, so imports of it
+ * still resolve, and it is named in the diagnostics.
  */
-export function analyze({ files, assetPaths, aliases }: AnalyzeRequest): AnalyzeResponse {
+export function readComponents({ files, assetPaths, aliases }: AnalyzeRequest) {
   const unreadable = new Set<AppPath>(unparsableDeclarations(files));
   const modules = compileModules({ files, assetPaths, aliases }, (path) => unreadable.add(path));
-  // Emptied, not left out: imports of it still resolve.
   const readable = files.map((file) =>
     unreadable.has(file.path) ? { ...file, content: '' } : file,
   );
@@ -40,16 +39,27 @@ export function analyze({ files, assetPaths, aliases }: AnalyzeRequest): Analyze
     nodeFileSystem,
     modules,
   );
-  const styles = analyzeStyles(files, assetPaths, aliases);
+  return {
+    components,
+    modules,
+    readable,
+    diagnostics: [...[...unreadable].map(unreadableDiagnostic), ...diagnostics],
+  };
+}
+
+/**
+ * Everything POST /api/analyze answers with, computed in memory from the request alone. The
+ * uploaded code is read and compiled, never run. A file that can't be read is a diagnostic, and
+ * the rest are still analyzed. It pulls in TypeScript, so only a pool worker imports it.
+ */
+export function analyze(request: AnalyzeRequest): AnalyzeResponse {
+  const { components, modules, diagnostics } = readComponents(request);
+  const styles = analyzeStyles(request.files, request.assetPaths, request.aliases);
   return {
     components,
     modules,
     styles: styles.styles,
-    diagnostics: [
-      ...[...unreadable].map(unreadableDiagnostic),
-      ...diagnostics,
-      ...styles.diagnostics,
-    ],
+    diagnostics: [...diagnostics, ...styles.diagnostics],
   };
 }
 

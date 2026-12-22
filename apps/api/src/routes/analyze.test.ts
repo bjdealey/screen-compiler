@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,6 +15,7 @@ import { fixtureRequest } from '../analyze/fixtureFiles.ts';
 import { createApp, type AnalysisPool } from '../app.ts';
 import { WorkerPool, type PoolOptions } from '../jobs/pool.ts';
 import { runJob } from '../jobs/run.ts';
+import { spyOnWrites } from './writeSpies.ts';
 
 const release = { sha: 'x', version: '0.0.0', environment: 'test' };
 const TEST_HANDLERS = new URL('../jobs/testJobs.ts', import.meta.url);
@@ -385,96 +385,13 @@ describe('POST /api/analyze on requests made to exhaust the server', () => {
 });
 
 describe('POST /api/analyze writes nothing', () => {
-  const CALLBACK_AND_SYNC = [
-    'appendFile',
-    'appendFileSync',
-    'chmod',
-    'chmodSync',
-    'copyFile',
-    'copyFileSync',
-    'cp',
-    'cpSync',
-    'createWriteStream',
-    'ftruncate',
-    'ftruncateSync',
-    'link',
-    'linkSync',
-    'mkdir',
-    'mkdirSync',
-    'mkdtemp',
-    'mkdtempSync',
-    'open',
-    'openSync',
-    'rename',
-    'renameSync',
-    'rm',
-    'rmSync',
-    'rmdir',
-    'rmdirSync',
-    'symlink',
-    'symlinkSync',
-    'truncate',
-    'truncateSync',
-    'unlink',
-    'unlinkSync',
-    'utimes',
-    'utimesSync',
-    'write',
-    'writeFile',
-    'writeFileSync',
-    'writeSync',
-    'writev',
-    'writevSync',
-  ] as const;
-  const PROMISES = [
-    'appendFile',
-    'chmod',
-    'copyFile',
-    'cp',
-    'link',
-    'mkdir',
-    'mkdtemp',
-    'open',
-    'rename',
-    'rm',
-    'rmdir',
-    'symlink',
-    'truncate',
-    'unlink',
-    'utimes',
-    'writeFile',
-  ] as const;
-
   afterEach(() => {
     vi.restoreAllMocks();
     syncBuiltinESMExports();
   });
 
   test('no node:fs write function is called while a request is analyzed', async () => {
-    // The names are plain strings here: the two modules' own types are too much to spy through.
-    type Writers = Record<string, () => unknown>;
-    const spies: [string, { mock: { calls: unknown[][] } }][] = [
-      ...CALLBACK_AND_SYNC.map((name): [string, ReturnType<typeof vi.spyOn>] => [
-        name,
-        vi.spyOn(fs as unknown as Writers, name),
-      ]),
-      ...PROMISES.map((name): [string, ReturnType<typeof vi.spyOn>] => [
-        `promises.${name}`,
-        vi.spyOn(fs.promises as unknown as Writers, name),
-      ]),
-    ];
-    // So that `import { writeFileSync } from 'node:fs'` reaches the spies too.
-    syncBuiltinESMExports();
-    const called = () =>
-      spies
-        .filter(([name, spy]) => {
-          const { calls } = spy.mock;
-          // Opening to read isn't a write (Node's module loader does it).
-          return /^(promises\.)?open(Sync)?$/.test(name)
-            ? calls.some(([, flags]) => flags !== undefined && flags !== 'r' && flags !== 0)
-            : calls.length > 0;
-        })
-        .map(([name]) => name);
+    const { called } = spyOnWrites();
 
     // Spies can't reach into a worker thread, so the job runs on this one. The handlers are
     // loaded afresh, so that the warm-up is watched too.

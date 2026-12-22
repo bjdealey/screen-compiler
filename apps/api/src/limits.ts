@@ -1,5 +1,5 @@
 import { LIMITS, appPathSchema, type Limits } from '@screen-compiler/shared';
-import { ApiFailure } from './errors.ts';
+import { ApiFailure, invalidBody } from './errors.ts';
 
 export type RequestLimits = Pick<
   Limits,
@@ -69,6 +69,21 @@ function tooLarge(limit: number, path?: string): ApiFailure {
   );
 }
 
+/** Far past any real screen (64 nodes deep is about 130 levels of JSON). */
+const MAX_NESTING = 256;
+
+/**
+ * Throws 422 when the parsed body nests deeper than anything real does. An export's body is
+ * copied to a worker and checked there, and both recurse: without this, a body of brackets
+ * overflows the stack and is answered 500.
+ */
+export function checkNesting(body: unknown, depth = 1): void {
+  if (typeof body !== 'object' || body === null) return;
+  if (depth > MAX_NESTING) throw invalidBody('is nested too deeply');
+  // This recursion stops at MAX_NESTING, so it can't overflow.
+  for (const inner of Object.values(body)) checkNesting(inner, depth + 1);
+}
+
 /**
  * Throws 413 when the parsed body's `assetPaths` or `aliases` is over its cap. This has to run
  * before the schema, which visits every entry of a list and reports each bad one however long the
@@ -77,10 +92,15 @@ function tooLarge(limit: number, path?: string): ApiFailure {
  */
 export function checkListLimits(body: unknown): void {
   if (typeof body !== 'object' || body === null) return;
-  const { assetPaths, aliases } = body as { assetPaths?: unknown; aliases?: unknown };
+  const { assetPaths, aliases, settings } = body as {
+    assetPaths?: unknown;
+    aliases?: unknown;
+    settings?: { aliases?: unknown } | null;
+  };
   for (const [list, limit] of [
     [assetPaths, LIMITS.maxAssetPaths],
     [aliases, LIMITS.maxAliases],
+    [settings?.aliases, LIMITS.maxAliases], // where an export's aliases are
   ] as const) {
     if (Array.isArray(list) && list.length > limit) throw tooLarge(limit);
   }

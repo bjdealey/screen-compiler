@@ -94,15 +94,26 @@ function pathSegment(segment: PropertyKey): string {
   return text.length > MAX_SEGMENT ? `${text.slice(0, MAX_SEGMENT)}…` : text;
 }
 
+function validationError(issues: { path: string; message: string }[]): ApiFailure {
+  return new ApiFailure('VALIDATION_ERROR', 'The request doesn’t match what this endpoint takes.', {
+    issues,
+  });
+}
+
+/** 422 VALIDATION_ERROR for a body refused as a whole, with no one place to point at. */
+export function invalidBody(message: string): ApiFailure {
+  return validationError([{ path: '', message }]);
+}
+
 /** Checks a request body against its schema, or throws 422 VALIDATION_ERROR with the issues. */
 export function validate<T>(schema: BodySchema<T>, body: unknown): T {
   const result = schema.safeParse(body);
   if (result.success) return result.data;
-  throw new ApiFailure('VALIDATION_ERROR', 'The request doesn’t match what this endpoint takes.', {
-    issues: result.error.issues.slice(0, MAX_ISSUES).map((issue) => ({
+  throw validationError(
+    result.error.issues.slice(0, MAX_ISSUES).map((issue) => ({
       path: issue.path.map(pathSegment).join('.'),
       message:
         issue.code === 'custom' ? issue.message : (ISSUE_MESSAGES[issue.code] ?? FALLBACK_MESSAGE),
     })),
-  });
+  );
 }

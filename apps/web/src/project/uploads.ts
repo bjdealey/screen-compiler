@@ -2,6 +2,7 @@ import {
   LIMITS,
   appPathSchema,
   checkLimits,
+  serializeProject,
   uploadPaths,
   type AppPath,
   type Limits,
@@ -115,14 +116,14 @@ function formatSize(bytes: number): string {
 /**
  * Gives each chosen file its app path, drops what isn't wanted (and says why), and reads the
  * rest: text as text, images and fonts as data URLs. If two files get the same path, the later
- * one wins.
+ * one wins. A file at a path the project already has replaces it, so `project` (the project as
+ * it is now) is judged without the files this upload replaces.
  */
 export async function prepareUpload(
   inputs: UploadInput[],
   targetDir: AppPath,
   limits: Limits = LIMITS,
-  /** The size of the project as saved now, so the upload is judged against what is left. */
-  currentProjectBytes = 0,
+  project?: Project,
 ): Promise<PreparedUpload> {
   const { accepted, skipped } = uploadPaths(
     targetDir,
@@ -134,21 +135,27 @@ export async function prepareUpload(
   });
 
   // Nothing is read until every file has passed: one that is too big alone, then all of them
-  // together against the project limit. A later file at the same path replaces an earlier one.
+  // together against the project limit. A later file at the same path replaces an earlier one,
+  // so only the one that stays is judged.
   const refused: string[] = [];
   const wanted = new Map<AppPath, UploadInput>();
-  for (const { index, path } of accepted) {
-    const input = inputs[index]!;
+  for (const { index, path } of accepted) wanted.set(path, inputs[index]!);
+  for (const [path, input] of wanted) {
     const problem = tooBig(input, path, limits);
     if (problem !== null) refused.push(problem);
-    else wanted.set(path, input);
   }
   if (refused.length === 0) {
     const sizes = [...wanted].map(([path, input]) => ({
       path,
       bytes: estimatedStoredSize(input, path),
     }));
-    const total = sizes.reduce((sum, { bytes }) => sum + bytes, 0) + currentProjectBytes;
+    const added = sizes.reduce((sum, { bytes }) => sum + bytes, 0);
+    const replaced = (project?.files ?? [])
+      .filter((file) => wanted.has(file.path))
+      .reduce((sum, file) => sum + storedSize(file), 0);
+    const current =
+      project === undefined ? 0 : new TextEncoder().encode(serializeProject(project)).length;
+    const total = current - replaced + added;
     if (total > limits.maxProjectBytes) {
       const largest = sizes.sort((a, b) => b.bytes - a.bytes).map(({ path }) => path);
       refused.push(

@@ -7,7 +7,6 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from 'react';
-import { serializeProject } from '@screen-compiler/shared';
 import {
   defaultPastePath,
   fromBrowserFile,
@@ -73,7 +72,7 @@ export function UploadDialog({ id: dialogId, onClose }: { id?: string; onClose: 
         chosen.map(fromBrowserFile),
         target.dir,
         undefined,
-        new TextEncoder().encode(serializeProject(store.getState().project)).length,
+        store.getState().project,
       );
       if (prepared.refused.length > 0) {
         return setOutcome({ added: [], skipped: prepared.skipped, errors: prepared.refused });

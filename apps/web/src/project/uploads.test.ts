@@ -4,6 +4,7 @@ import {
   PROJECT_FORMAT,
   PROJECT_VERSION,
   defaultSettings,
+  serializeProject,
   type Limits,
   type Project,
 } from '@screen-compiler/shared';
@@ -179,18 +180,111 @@ describe('prepareUpload', () => {
           return Promise.resolve(new Uint8Array());
         },
       });
-    const small = await prepareUpload([png(() => undefined)], 'src', LIMITS, 0);
+    const small = await prepareUpload([png(() => undefined)], 'src', LIMITS, project());
     expect(small.refused).toEqual([]);
     let reads = 0;
     const full = await prepareUpload(
       [png(() => (reads += 1))],
       'src',
       LIMITS,
-      LIMITS.maxProjectBytes - 1000,
+      project([
+        { kind: 'css', path: 'other.css', content: 'x'.repeat(LIMITS.maxProjectBytes - 1000) },
+      ]),
     );
     expect(reads).toBe(0);
     expect(full.refused).toHaveLength(1);
     expect(full.refused[0]).toContain('src/a.png');
+  });
+
+  describe('files that replace files already in the project', () => {
+    const css = (path: string, bytes: number): Project['files'][number] => ({
+      kind: 'css',
+      path,
+      content: 'x'.repeat(bytes),
+    });
+    const sizeOf = (p: Project) => new TextEncoder().encode(serializeProject(p)).length;
+    const counting = (name: string, bytes: number, reads: { count: number }): UploadInput =>
+      input(name, 'x'.repeat(bytes), {
+        size: bytes,
+        readBytes: () => {
+          reads.count += 1;
+          return Promise.resolve(new TextEncoder().encode('x'.repeat(bytes)));
+        },
+      });
+
+    test('a near-full project can re-upload same-sized files at taken paths', async () => {
+      const names = ['A', 'B', 'C', 'D'];
+      const existing = project(names.map((n) => css(`src/components/${n}.css`, 500)));
+      const tight = limits({ maxProjectBytes: sizeOf(existing) + 20 });
+      const reads = { count: 0 };
+      const result = await prepareUpload(
+        names.map((n) => counting(`${n}.css`, 500, reads)),
+        'src/components',
+        tight,
+        existing,
+      );
+      expect(result.refused).toEqual([]);
+      expect(reads.count).toBe(4);
+      expect(result.files.map((f) => f.path)).toEqual(names.map((n) => `src/components/${n}.css`));
+    });
+
+    test('the same size at a new path is still refused, without reading', async () => {
+      const existing = project([css('src/components/A.css', 500)]);
+      const tight = limits({ maxProjectBytes: sizeOf(existing) + 20 });
+      const reads = { count: 0 };
+      const result = await prepareUpload(
+        [counting('B.css', 500, reads)],
+        'src/components',
+        tight,
+        existing,
+      );
+      expect(reads.count).toBe(0);
+      expect(result.files).toEqual([]);
+      expect(result.refused).toHaveLength(1);
+      expect(result.refused[0]).toContain('src/components/B.css');
+    });
+
+    test('only the growth of a replaced file counts', async () => {
+      const existing = project([css('src/A.css', 500)]);
+      const tight = limits({ maxProjectBytes: sizeOf(existing) + 100 });
+      const reads = { count: 0 };
+      const fits = await prepareUpload([counting('A.css', 580, reads)], 'src', tight, existing);
+      expect(fits.refused).toEqual([]);
+      const over = await prepareUpload([counting('A.css', 650, reads)], 'src', tight, existing);
+      expect(over.files).toEqual([]);
+      expect(over.refused).toHaveLength(1);
+      expect(over.refused[0]).toContain('src/A.css');
+    });
+
+    test('an image replaced by a same-sized image is accepted', async () => {
+      const size = 3000;
+      const stored = Math.ceil(size / 3) * 4 + 40;
+      const existing = project([
+        {
+          kind: 'asset',
+          path: 'src/hero.png',
+          dataUrl: `data:image/png;base64,${'A'.repeat(stored - 22)}`,
+        },
+      ]);
+      const tight = limits({ maxProjectBytes: sizeOf(existing) + 20 });
+      const png = input('hero.png', [1, 2, 3], { size });
+      expect((await prepareUpload([png], 'src', tight, existing)).refused).toEqual([]);
+      const other = input('other.png', [1, 2, 3], { size });
+      expect((await prepareUpload([other], 'src', tight, existing)).refused).toHaveLength(1);
+    });
+
+    test('a file that a later one at the same path replaces is not judged', async () => {
+      const reads = { count: 0 };
+      const result = await prepareUpload(
+        [counting('a.ts', 600 * 1024, reads), counting('a.ts', 10, reads)],
+        'src',
+        LIMITS,
+        project(),
+      );
+      expect(result.refused).toEqual([]);
+      expect(reads.count).toBe(1);
+      expect(result.files).toHaveLength(1);
+    });
   });
 
   test('a file that cannot be read is named, and nothing is added', async () => {

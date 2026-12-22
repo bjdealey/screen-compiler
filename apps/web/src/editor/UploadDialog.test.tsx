@@ -230,6 +230,48 @@ describe('replacing', () => {
   });
 });
 
+describe('replacing in a project near its size limit', () => {
+  const folderOf = (count: number) =>
+    Array.from({ length: count }, (_, i) =>
+      folderFile(`components/C${i}.tsx`, 'x'.repeat(500 * 1024)),
+    );
+
+  test('a components folder can be uploaded again over itself', async () => {
+    const store = setup(
+      Array.from({ length: 12 }, (_, i) => ({
+        kind: 'source' as const,
+        path: `src/components/C${i}.tsx`,
+        content: 'y'.repeat(500 * 1024),
+      })),
+    );
+    choose('Upload a folder', folderOf(12));
+    const status = await screen.findByRole('status', {}, { timeout: 5000 });
+    await waitFor(() => expect(status.textContent).toBe('Added 12 files.'));
+    expect(screen.queryByRole('alert')).toBeNull();
+    const files = store.getState().project.files;
+    expect(files).toHaveLength(12);
+    expect(files.every((f) => f.kind === 'source' && f.content.startsWith('x'))).toBe(true);
+  });
+
+  test('new files that would not fit are still refused', async () => {
+    const store = setup(
+      Array.from({ length: 12 }, (_, i) => ({
+        kind: 'source' as const,
+        path: `src/components/C${i}.tsx`,
+        content: 'y'.repeat(500 * 1024),
+      })),
+    );
+    choose(
+      'Upload a folder',
+      folderOf(12).map((f, i) => folderFile(`components/New${i}.tsx`, 'x'.repeat(500 * 1024))),
+    );
+    const alert = await screen.findByRole('alert', {}, { timeout: 5000 });
+    expect(alert.textContent).toContain('Nothing was added');
+    expect(paths(store)).toHaveLength(12);
+    expect(paths(store)[0]).toBe('src/components/C0.tsx');
+  });
+});
+
 describe('pasted source', () => {
   test('asks for a full path prefilled with Untitled.tsx', () => {
     setup();

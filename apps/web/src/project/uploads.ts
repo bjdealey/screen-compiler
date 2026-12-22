@@ -90,9 +90,10 @@ function tooBig(input: UploadInput, path: AppPath, limits: Limits): string | nul
   const stored = isAsset ? Math.ceil(input.size / 3) * 4 : input.size;
   const limit = isAsset ? limits.maxProjectBytes : limits.maxFileBytes;
   if (stored <= limit) return null;
-  return `${path} is ${formatSize(input.size)}; ${
-    isAsset ? 'a project' : 'a text file'
-  } can hold at most ${formatSize(limit)} for it.`;
+  if (isAsset) {
+    return `${path} would be ${formatSize(stored)} as a data URL; a project can be at most ${formatSize(limit)}.`;
+  }
+  return `${path} is ${formatSize(stored)}; a text file can be at most ${formatSize(limit)}.`;
 }
 
 function formatSize(bytes: number): string {

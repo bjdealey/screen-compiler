@@ -125,6 +125,30 @@ describe('prepareUpload', () => {
     expect(result.refused[0]).toContain('src/Huge.tsx');
   });
 
+  test('refuses an image that is only too big once it is a data URL, before reading it', async () => {
+    let read = false;
+    const png = input('logo.png', '', {
+      size: 8 * 1024 * 1024,
+      readBytes: () => {
+        read = true;
+        return Promise.resolve(new Uint8Array());
+      },
+    });
+    const result = await prepareUpload([png], 'src/assets');
+    expect(read).toBe(false);
+    expect(result.files).toEqual([]);
+    expect(result.refused).toEqual([
+      'src/assets/logo.png would be 10.7 MB as a data URL; a project can be at most 10.0 MB.',
+    ]);
+  });
+
+  test('accepts a 600 KB image: assets are not held to the text file limit', async () => {
+    const png = input('photo.png', [1, 2, 3], { size: 600 * 1024 });
+    const result = await prepareUpload([png], 'src/assets');
+    expect(result.refused).toEqual([]);
+    expect(result.files.map((f) => f.path)).toEqual(['src/assets/photo.png']);
+  });
+
   test('a later file at the same path wins', async () => {
     const result = await prepareUpload([input('a.ts', '1'), input('a.ts', '2')], 'src');
     expect(result.files).toEqual([{ kind: 'source', path: 'src/a.ts', content: '2' }]);
@@ -155,13 +179,16 @@ describe('pasted source', () => {
     },
   );
 
-  test.each(['src/a.png', 'src/a', 'src/a.test.tsx', 'src/node_modules/a.ts'])(
-    'refuses %s with a reason',
-    (path) => {
-      const result = pastedFile(path, 'x');
-      expect(result.ok).toBe(false);
-    },
-  );
+  test.each<[string, RegExp]>([
+    ['src/a.png', /^Pasted source must be a \.ts, \.tsx or \.css file\.$/],
+    ['src/a', /^Pasted source must be a \.ts, \.tsx or \.css file\.$/],
+    ['src/a.test.tsx', /src\/a\.test\.tsx is a test, spec or stories file\./],
+    ['src/node_modules/a.ts', /src\/node_modules\/a\.ts is inside node_modules or __tests__\./],
+  ])('refuses %s with a reason', (path, expected) => {
+    const result = pastedFile(path, 'x');
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toMatch(expected);
+  });
 });
 
 describe('parseTargetDir', () => {

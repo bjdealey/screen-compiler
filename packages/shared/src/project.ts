@@ -221,11 +221,17 @@ export const screenSchema: z.ZodType<Screen> = z.strictObject({
   root: screenRootSchema as z.ZodType<GroupNode>,
 });
 
+/** A project's name: 1 to 80 characters. */
+export const projectNameSchema = z
+  .string()
+  .min(1, { message: 'must be at least 1 character' })
+  .max(80, { message: 'must be at most 80 characters' });
+
 export const projectSchema: z.ZodType<Project> = z
   .strictObject({
     format: z.literal(PROJECT_FORMAT),
     version: z.literal(PROJECT_VERSION),
-    name: z.string().min(1).max(80),
+    name: projectNameSchema,
     settings: projectSettingsSchema,
     files: z.array(projectFileSchema),
     screens: z.array(screenSchema),

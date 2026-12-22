@@ -8,6 +8,45 @@
   padding: 0.5rem 1rem;
   border-bottom: 1px solid #d4d4d8;
 }
+.editor-header {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+}
+.editor-settings {
+  max-height: 50vh;
+  overflow: auto;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid #d4d4d8;
+}
+.settings {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 36rem;
+}
+.settings-field,
+.settings-group {
+  display: grid;
+  gap: 0.25rem;
+}
+.settings-group {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.settings-alias {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+.settings-styles {
+  margin: 0;
+  padding-left: 1.5rem;
+}
+.settings-error {
+  color: #b91c1c;
+}
 .editor-header h1 {
   margin: 0;
   font-size: 1.125rem;

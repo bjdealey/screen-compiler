@@ -8,8 +8,10 @@ default components folder, so each file's app path is `src/components/` plus its
 `fixtures/components`. The `@/` alias maps to `src/`, so `@/components/lib/greet` is
 `src/components/lib/greet.ts`.
 
-Later work adds `fixtures/screens` (screens built from these components) and `fixtures/app`
-(a Vite app for the visual check). `fixtures/` is outside `tsconfig.json`'s `include`.
+`fixtures/screens` holds screens built from these components, one `Screen` JSON file each
+(`controls`, `cards`, `slots`, `outside-package`). Together they use every component except `Broken`
+and `Schedule`, which can't be exported without type errors. The compile test type-checks each
+screen's export. Later work adds `fixtures/app` (a Vite app for the visual check). `fixtures/` is outside `tsconfig.json`'s `include`.
 `fixtures/components/Broken.tsx` has a deliberate syntax error, so ESLint and Prettier ignore it,
 and so does `fixtures/components/styles/tailwind.css` for Prettier (it keeps the double quotes in
 `@import "tailwindcss"`).

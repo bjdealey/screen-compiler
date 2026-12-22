@@ -1,0 +1,9 @@
+pnpm-lock.yaml
+# Written by release.yml before a production build
+build-info.json
+dist/
+build/
+coverage/
+playwright-report/
+test-results/
+.factory/

@@ -160,8 +160,10 @@ describe('with persistence', () => {
       const t = fakePersistence({ initial: { [PROJECT_KEY]: record } });
       render(<App persistence={t.persistence} />);
       await screen.findByRole('link', { name: /Download the saved copy/ });
+      t.persistence.storage.save(projectWith('Fresh'));
       await t.persistence.storage.flush();
       expect(t.data.get(PROJECT_KEY)).toBe(record);
+      expect(t.writes).toEqual([]);
     });
 
     test('can’t be replaced from a tab that is read-only', async () => {

@@ -14,3 +14,4 @@ export function slugify(text: string): string {
 export * from './limits';
 export * from './props';
 export * from './project';
+export * from './projectFile';

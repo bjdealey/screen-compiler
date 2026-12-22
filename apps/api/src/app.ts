@@ -5,6 +5,7 @@ import type { Release } from '../../../scripts/release.ts';
 import config from '../../../sentry.config.json' with { type: 'json' };
 import { ApiFailure, internalError, validate, type BodySchema } from './errors.ts';
 import { securityHeaders } from './headers.ts';
+import { BusyMonitor, hashClientKey, logPath, type RequestLogEntry } from './requestLog.ts';
 import {
   DEFAULT_LIMITS,
   RateLimiter,
@@ -22,6 +23,10 @@ export interface AppOptions {
   onError?: (error: unknown) => void;
   /** The Sentry DSN whose ingest origin the editor may connect to. Defaults to sentry.config.json. */
   sentryDsn?: string;
+  /** Gets one entry per /api/* request. Left out, nothing is logged. */
+  log?: (entry: RequestLogEntry) => void;
+  /** Gets the fixed message sent when the API is answering 503 a lot. */
+  onBusy?: (message: string) => void;
   /** Tests may inject smaller limits. */
   limits?: Partial<RequestLimits>;
   /** The clock the rate limit reads, in ms. Tests inject their own. */
@@ -29,12 +34,19 @@ export interface AppOptions {
 }
 
 /** What the /api/* checks leave for a route: who is asking, and the body they sent, parsed. */
-export type ApiEnv = { Variables: { clientKey: string; body: unknown } };
+export type ApiEnv = {
+  Variables: { clientKey: string; body: unknown; bodyBytes?: number; fileCount?: number };
+};
 
 const BODY_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 function isApiPath(path: string): boolean {
   return path === '/api' || path.startsWith('/api/');
+}
+
+function countFiles(body: unknown): number {
+  const files = typeof body === 'object' && body !== null ? (body as { files?: unknown }).files : 0;
+  return Array.isArray(files) ? files.length : 0;
 }
 
 function socketAddress(c: Context): string | undefined {
@@ -57,12 +69,15 @@ export function createApp({
   webDist,
   onError,
   sentryDsn = config.dsn,
+  log,
+  onBusy,
   limits,
   now,
 }: AppOptions) {
   const app = new Hono<ApiEnv>();
   const effective: RequestLimits = { ...DEFAULT_LIMITS, ...limits };
   const rateLimiter = new RateLimiter(effective.requestsPerMinute, now);
+  const busy = new BusyMonitor((message) => onBusy?.(message), now);
 
   app.use('*', securityHeaders(sentryDsn));
 
@@ -78,6 +93,26 @@ export function createApp({
   const apiGuard = async (c: Context<ApiEnv>, next: () => Promise<void>) => {
     await next();
     c.res.headers.set('Cache-Control', 'no-store');
+  };
+
+  // Runs outside everything else, so it sees the final status of answers the checks and the
+  // error handler made too. It logs what the request was, never what it held.
+  const requestLog = async (c: Context<ApiEnv>, next: () => Promise<void>) => {
+    const started = performance.now();
+    await next();
+    const status = c.res.status;
+    busy.record(status);
+    if (!log) return;
+    const declared = Number(c.req.header('content-length'));
+    log({
+      method: c.req.method,
+      path: logPath(c.req.path),
+      status,
+      durationMs: Math.round(performance.now() - started),
+      bodyBytes: c.get('bodyBytes') ?? (Number.isFinite(declared) ? declared : 0),
+      fileCount: c.get('fileCount') ?? 0,
+      client: hashClientKey(c.get('clientKey') ?? 'unknown'),
+    });
   };
 
   const apiChecks = async (c: Context<ApiEnv>, next: () => Promise<void>) => {
@@ -113,6 +148,8 @@ export function createApp({
       } catch {
         throw new ApiFailure('INVALID_JSON', 'The request body isn’t valid JSON.');
       }
+      c.set('bodyBytes', Buffer.byteLength(text));
+      c.set('fileCount', countFiles(body));
       checkFileLimits(body, effective);
       c.set('body', body);
     }
@@ -120,6 +157,7 @@ export function createApp({
   };
 
   // '/api/*' also matches '/api' itself, so register once or the checks run twice.
+  app.use('/api/*', requestLog);
   app.use('/api/*', apiGuard);
   app.use('/api/*', apiChecks);
 

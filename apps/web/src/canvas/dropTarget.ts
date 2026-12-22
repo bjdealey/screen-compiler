@@ -74,6 +74,8 @@ export function dropTarget(
       hitDepth = row.depth;
     }
   }
+  // An empty screen's root has no height, so there is nothing to point at: its whole frame is it.
+  if (!hit && root.children.length === 0 && boxOf.has(root.id)) hit = rows[0]!;
   if (!hit) return null;
   const box = boxOf.get(hit.id)!;
 

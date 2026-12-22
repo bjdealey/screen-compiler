@@ -216,38 +216,52 @@ export function screenFilePath(settings: ProjectSettings, screen: Screen): AppPa
 }
 
 const IMPORT_KEYWORD = /\b(?:import|export)\b/g;
-const TYPE_ONLY = /^\s+type\b/;
+const TYPE_ONLY = /\s+type\b/y;
+const CLAUSE_STOP = /['"`;]/g;
+const QUOTED = /'([^'\n]*)'|"([^"\n]*)"/y;
 const IMPORT_CALL = /\b(?:require|import)\s*\(\s*['"]([^'"\n]+)['"]\s*\)/g;
 
-/** How far past an import/export keyword a specifier is looked for: bounds the work per keyword. */
+/** How far past an import/export keyword a specifier is looked for. */
 const IMPORT_CLAUSE_LIMIT = 2000;
 
-/**
- * The module specifier of a static import or export that starts right after its keyword, or
- * undefined. `clause` is the text after the keyword; it's read once, left to right.
- */
-function staticSpecifier(clause: string): string | undefined {
-  if (TYPE_ONLY.test(clause)) return undefined;
-  let end = 0;
-  while (end < clause.length && !`'"\`;`.includes(clause.charAt(end))) end++;
-  const quote = clause.charAt(end);
-  if (quote !== "'" && quote !== '"') return undefined;
-
-  // What precedes the quote is nothing (import 'x') or a clause ending in `from`.
-  const before = clause.slice(0, end).trimEnd();
-  if (before !== '' && !/(?:^|\s|[{},*])from$/.test(before)) return undefined;
-
-  const close = clause.indexOf(quote, end + 1);
-  const specifier = close === -1 ? '' : clause.slice(end + 1, close);
-  return specifier === '' || specifier.includes('\n') ? undefined : specifier;
+function isSpace(code: number): boolean {
+  return code === 32 || (code >= 9 && code <= 13);
 }
 
+/** True when the text before `end` (back to `start`) is empty or ends in a `from` keyword. */
+function endsInFrom(source: string, start: number, end: number): boolean {
+  let j = end;
+  while (j > start && isSpace(source.charCodeAt(j - 1))) j--;
+  if (j === start) return true;
+  if (j - 4 < start || source.slice(j - 4, j) !== 'from') return false;
+  return j - 4 === start || /[\s{},*]/.test(source.charAt(j - 5));
+}
+
+/**
+ * The module specifiers of static imports and exports, plus require() and import() calls. Each
+ * keyword looks at the text up to the next quote or semicolon, found with a cursor that only moves
+ * forward and a one-entry cache of the quoted string, so the scan is linear in the source length.
+ */
 function importedSpecifiers(source: string): string[] {
   const specifiers: string[] = [];
+  let stop = -1;
+  let quoted: string | undefined;
   for (const match of source.matchAll(IMPORT_KEYWORD)) {
     const start = match.index + match[0].length;
-    const specifier = staticSpecifier(source.slice(start, start + IMPORT_CLAUSE_LIMIT));
-    if (specifier !== undefined) specifiers.push(specifier);
+    if (stop !== Infinity && stop < start) {
+      CLAUSE_STOP.lastIndex = start;
+      stop = CLAUSE_STOP.exec(source)?.index ?? Infinity;
+      quoted = undefined;
+      if (stop !== Infinity) {
+        QUOTED.lastIndex = stop;
+        const found = QUOTED.exec(source);
+        quoted = found?.[1] ?? found?.[2];
+      }
+    }
+    if (stop - start > IMPORT_CLAUSE_LIMIT || quoted === undefined || quoted === '') continue;
+    TYPE_ONLY.lastIndex = start;
+    if (TYPE_ONLY.test(source)) continue;
+    if (endsInFrom(source, start, stop)) specifiers.push(quoted);
   }
   for (const match of source.matchAll(IMPORT_CALL)) {
     if (match[1] !== undefined) specifiers.push(match[1]);

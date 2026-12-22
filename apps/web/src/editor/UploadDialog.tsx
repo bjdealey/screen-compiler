@@ -1,4 +1,12 @@
-import { useId, useState, type ChangeEvent, type FormEvent } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react';
 import {
   defaultPastePath,
   fromBrowserFile,
@@ -18,7 +26,7 @@ interface Outcome {
 }
 
 /** Brings a folder, picked files or pasted source into the project, all together or not at all. */
-export function UploadDialog({ onClose }: { onClose: () => void }) {
+export function UploadDialog({ id: dialogId, onClose }: { id?: string; onClose: () => void }) {
   const store = useEditorStore();
   const componentsDir = useEditorState((s) => s.project.settings.componentsDir);
   const id = useId();
@@ -27,6 +35,19 @@ export function UploadDialog({ onClose }: { onClose: () => void }) {
   const [pasteText, setPasteText] = useState('');
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [busy, setBusy] = useState(false);
+  const targetRef = useRef<HTMLInputElement>(null);
+
+  // Keyboard users land inside the dialog when it opens.
+  useEffect(() => {
+    targetRef.current?.focus();
+  }, []);
+
+  const closeOnEscape = (event: KeyboardEvent) => {
+    if (event.key === 'Escape') {
+      event.stopPropagation();
+      onClose();
+    }
+  };
 
   const upload = async (event: ChangeEvent<HTMLInputElement>) => {
     const input = event.target;
@@ -72,9 +93,17 @@ export function UploadDialog({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div role="dialog" aria-label="Add files to the project" className="upload-dialog">
+    <div
+      id={dialogId}
+      role="dialog"
+      aria-labelledby={`${id}-title`}
+      className="upload-dialog"
+      onKeyDown={closeOnEscape}
+    >
+      <h3 id={`${id}-title`}>Add files to the project</h3>
       <label htmlFor={`${id}-target`}>Target folder</label>
       <input
+        ref={targetRef}
         id={`${id}-target`}
         value={targetDir}
         spellCheck={false}

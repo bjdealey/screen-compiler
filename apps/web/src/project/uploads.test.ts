@@ -220,6 +220,64 @@ describe('checkUpload', () => {
   });
 });
 
+describe('checkUpload naming the uploaded files', () => {
+  const css = (path: string, content = ''): Project['files'][number] => ({
+    kind: 'css',
+    path,
+    content,
+  });
+  const asset = (path: string, size: number): Project['files'][number] => ({
+    kind: 'asset',
+    path,
+    dataUrl: `data:image/png;base64,${'A'.repeat(size)}`,
+  });
+
+  test('a single file that breaks the file count is named', () => {
+    const problems = checkUpload(
+      project([css('a.css'), css('b.css')]),
+      [css('src/c.css')],
+      limits({ maxTextFiles: 2 }),
+    );
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('Adding src/c.css would take the project past a limit');
+  });
+
+  test('a single file that breaks the project size is named', () => {
+    const problems = checkUpload(
+      project(),
+      [asset('src/assets/hero.png', 500)],
+      limits({ maxProjectBytes: 100 }),
+    );
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('Adding src/assets/hero.png would take the project past');
+    expect(problems[0]).toContain('at most');
+  });
+
+  test('several files: the largest are named, then "and N more"', () => {
+    const problems = checkUpload(
+      project(),
+      [
+        asset('s.png', 10),
+        asset('big.png', 400),
+        asset('mid.png', 200),
+        asset('low.png', 20),
+        asset('tiny.png', 5),
+      ],
+      limits({ maxProjectBytes: 100 }),
+    );
+    expect(problems[0]).toContain('Adding big.png, mid.png, low.png and 2 more would take');
+  });
+
+  test('two files are joined with "and"', () => {
+    const problems = checkUpload(
+      project([css('a.css')]),
+      [css('b.css'), css('c.css')],
+      limits({ maxTextFiles: 2 }),
+    );
+    expect(problems[0]).toContain('Adding b.css and c.css would take');
+  });
+});
+
 describe('withFiles', () => {
   test('replaces a file at a taken path and adds the rest', () => {
     const before = project([

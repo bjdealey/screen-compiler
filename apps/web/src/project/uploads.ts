@@ -195,10 +195,28 @@ export function withFiles(project: Project, files: ProjectFile[]): Project {
   };
 }
 
+/** How many uploaded files a message lists before it says "and N more". */
+const NAMED_FILES = 3;
+
+function storedSize(file: ProjectFile): number {
+  return file.kind === 'asset'
+    ? file.dataUrl.length
+    : new TextEncoder().encode(file.content).length;
+}
+
+/** "a.css", "a.css and b.css", or "a.css, b.css, c.css and 4 more". */
+function nameFiles(paths: string[]): string {
+  const shown = paths.slice(0, NAMED_FILES);
+  const more = paths.length - shown.length;
+  if (more > 0) return `${shown.join(', ')} and ${more} more`;
+  if (shown.length <= 1) return shown.join('');
+  return `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`;
+}
+
 /**
  * Everything wrong with the project as it would be after the upload, one message each. Empty
- * when the upload fits. A file-level problem names the file; a project-level one says the
- * upload is what would break the limit.
+ * when the upload fits. A file-level problem names the file. A project-level one names the
+ * uploaded files that caused it: the text files for a file count, the largest for the size.
  */
 export function checkUpload(
   project: Project,
@@ -206,11 +224,28 @@ export function checkUpload(
   limits: Limits = LIMITS,
 ): string[] {
   const uploaded = new Set(files.map((file) => file.path));
-  return checkLimits(withFiles(project, files), limits).map((problem) =>
-    problem.target !== undefined && uploaded.has(problem.target)
-      ? problem.message
-      : `This upload would break a limit: ${problem.message}`,
-  );
+  const wholeProject = (message: string, culprits: ProjectFile[]): string => {
+    const named = nameFiles(culprits.map((file) => file.path));
+    return named === ''
+      ? `This upload would break a limit: ${message}`
+      : `Adding ${named} would take the project past a limit: ${message}`;
+  };
+  return checkLimits(withFiles(project, files), limits).map((problem) => {
+    if (problem.target !== undefined && uploaded.has(problem.target)) return problem.message;
+    if (problem.kind === 'TOO_MANY_FILES') {
+      return wholeProject(
+        problem.message,
+        files.filter((file) => file.kind !== 'asset'),
+      );
+    }
+    if (problem.kind === 'PROJECT_TOO_LARGE') {
+      return wholeProject(
+        problem.message,
+        [...files].sort((a, b) => storedSize(b) - storedSize(a)),
+      );
+    }
+    return `This upload would break a limit: ${problem.message}`;
+  });
 }
 
 /** A file from a file input or a drop, as an upload input. */

@@ -319,9 +319,33 @@ describe('drag source', () => {
 describe('upload', () => {
   test('opens the upload dialog and closes it again', () => {
     setup();
-    fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
-    expect(screen.getByRole('dialog', { name: 'Add files to the project' })).toBeTruthy();
+    const upload = screen.getByRole('button', { name: 'Upload' });
+    expect(upload.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(upload);
+    const dialog = screen.getByRole('dialog', { name: 'Add files to the project' });
+    expect(upload.getAttribute('aria-expanded')).toBe('true');
+    expect(upload.getAttribute('aria-controls')).toBe(dialog.id);
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog')).toBeNull();
+    expect(upload.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  test('focus moves into the dialog and back to Upload on Close', () => {
+    setup();
+    const upload = screen.getByRole('button', { name: 'Upload' });
+    upload.focus();
+    fireEvent.click(upload);
+    expect(document.activeElement).toBe(screen.getByLabelText('Target folder'));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(document.activeElement).toBe(upload);
+  });
+
+  test('Escape closes the dialog and returns focus to Upload', () => {
+    setup();
+    const upload = screen.getByRole('button', { name: 'Upload' });
+    fireEvent.click(upload);
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(upload);
   });
 });

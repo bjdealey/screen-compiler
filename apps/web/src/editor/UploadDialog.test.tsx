@@ -95,6 +95,63 @@ describe('limits', () => {
   });
 });
 
+describe('limits that apply to the whole project', () => {
+  test('an uploaded file that breaks the file count is named', async () => {
+    const store = setup(
+      [
+        { kind: 'css', path: 'a.css', content: '' },
+        { kind: 'css', path: 'b.css', content: '' },
+      ],
+      { limits: { maxNodes: 100, maxDepth: 10, maxTextFiles: 2 } },
+    );
+    choose('Upload files', [new File(['x'], 'C.tsx')]);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('src/components/C.tsx');
+    expect(paths(store)).toEqual(['a.css', 'b.css']);
+  });
+
+  test('an uploaded file that breaks the project size is named', async () => {
+    const store = setup([], { limits: { maxNodes: 100, maxDepth: 10, maxProjectBytes: 1000 } });
+    choose('Upload files', [new File(['x'.repeat(2000)], 'Big.css')]);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('src/components/Big.css');
+    expect(paths(store)).toEqual([]);
+  });
+
+  test('a pasted file that breaks a limit is named', () => {
+    const store = setup([{ kind: 'css', path: 'a.css', content: '' }], {
+      limits: { maxNodes: 100, maxDepth: 10, maxTextFiles: 1 },
+    });
+    fireEvent.change(screen.getByLabelText('Path for pasted source'), {
+      target: { value: 'src/ui/Card.tsx' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add pasted file' }));
+    expect(screen.getByRole('alert').textContent).toContain('src/ui/Card.tsx');
+    expect(paths(store)).toEqual(['a.css']);
+  });
+});
+
+describe('keyboard', () => {
+  test('focus starts on the target folder', () => {
+    setup();
+    expect(document.activeElement).toBe(screen.getByLabelText('Target folder'));
+  });
+
+  test('Escape closes the dialog', () => {
+    const store = createEditorStore(project());
+    let closed = 0;
+    render(
+      <EditorStoreProvider store={store}>
+        <UploadDialog onClose={() => (closed += 1)} />
+      </EditorStoreProvider>,
+    );
+    fireEvent.keyDown(screen.getByLabelText('Target folder'), { key: 'Escape' });
+    expect(closed).toBe(1);
+    fireEvent.keyDown(screen.getByLabelText('Target folder'), { key: 'a' });
+    expect(closed).toBe(1);
+  });
+});
+
 describe('replacing', () => {
   test('a file at a taken path replaces it', async () => {
     const store = setup([{ kind: 'source', path: 'src/components/A.tsx', content: 'old' }]);

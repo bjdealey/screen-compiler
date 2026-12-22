@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { LIMITS } from './limits';
-import { propValueSchema, type PropValue } from './props';
+import { LIMITS } from './limits.ts';
+import { propValueSchema, type PropValue } from './props.ts';
 
 export const PROJECT_FORMAT = 'screen-compiler/project';
 export const PROJECT_VERSION = 1;

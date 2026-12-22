@@ -182,6 +182,50 @@ describe('components with unresolved imports', () => {
     expect(posted).toEqual([]);
   });
 
+  it('never run the file when a previewable module requires it', () => {
+    const evaluated = vi.fn();
+    (globalThis as Record<string, unknown>).__evaluated = evaluated;
+    const { loader, posted } = setup({
+      modules: [
+        mod('page.tsx', `exports.default = require('./chart');`, {
+          './chart': { kind: 'file', path: 'chart.tsx' },
+        }),
+        mod('chart.tsx', `__evaluated('chart'); exports.default = () => null;`),
+      ],
+      components: [spec('page.tsx', 'Page'), spec('chart.tsx', 'Chart', ['recharts'])],
+    });
+    delete (globalThis as Record<string, unknown>).__evaluated;
+    expect(evaluated).not.toHaveBeenCalled();
+    expect(loader.component(ref('chart.tsx')).kind).toBe('placeholder');
+    const page = loader.component(ref('page.tsx'));
+    expect(page.kind).toBe('error');
+    expect(page.kind === 'error' && page.message).toContain('"recharts"');
+    expect(posted).toHaveLength(1);
+    expect(posted[0]).toMatchObject({ type: 'loadError', path: 'page.tsx' });
+  });
+
+  it('never run the file when a previewable sibling export lives in it', () => {
+    const evaluated = vi.fn();
+    (globalThis as Record<string, unknown>).__evaluated = evaluated;
+    const { loader, posted } = setup({
+      modules: [
+        mod('a.tsx', `__evaluated('a'); exports.Chart = () => null; exports.Other = () => null;`),
+      ],
+      components: [
+        { ref: ref('a.tsx', 'Chart'), name: 'Chart', unresolvedImports: ['recharts'] },
+        { ref: ref('a.tsx', 'Other'), name: 'Other', unresolvedImports: [] },
+        { ref: ref('a.tsx', 'Third'), name: 'Third', unresolvedImports: [] },
+      ],
+    });
+    delete (globalThis as Record<string, unknown>).__evaluated;
+    expect(evaluated).not.toHaveBeenCalled();
+    expect(loader.component(ref('a.tsx', 'Chart')).kind).toBe('placeholder');
+    expect(loader.component(ref('a.tsx', 'Other')).kind).toBe('error');
+    expect(loader.component(ref('a.tsx', 'Third')).kind).toBe('error');
+    expect(posted).toHaveLength(1);
+    expect(posted[0]).toMatchObject({ type: 'loadError', path: 'a.tsx' });
+  });
+
   it('needs no module for the placeholder', () => {
     const { loader, posted } = setup({
       components: [spec('missing.tsx', 'Gone', ['x'])],
@@ -213,6 +257,42 @@ describe('load errors', () => {
     expect(posted).toEqual([
       { type: 'loadError', protocol: 1, path: 'b.tsx', message: 'plain string' },
     ]);
+  });
+
+  it('runs a module that throws a value with no string form once, under its own path', () => {
+    const ran = vi.fn();
+    (globalThis as Record<string, unknown>).__ran = ran;
+    const { loader, posted } = setup({
+      modules: [
+        mod('a.tsx', `__ran(); throw Object.create(null);`),
+        mod('b.tsx', `require('./a');`, { './a': { kind: 'file', path: 'a.tsx' } }),
+      ],
+      components: [
+        { ref: ref('a.tsx', 'One'), name: 'One', unresolvedImports: [] },
+        { ref: ref('a.tsx', 'Two'), name: 'Two', unresolvedImports: [] },
+        spec('b.tsx', 'B'),
+      ],
+    });
+    delete (globalThis as Record<string, unknown>).__ran;
+    expect(ran).toHaveBeenCalledTimes(1);
+    expect(posted).toEqual([
+      {
+        type: 'loadError',
+        protocol: 1,
+        path: 'a.tsx',
+        message: "A module threw a value that can't be shown",
+      },
+    ]);
+    expect(loader.component(ref('b.tsx')).kind).toBe('error');
+  });
+
+  it('posts a string message even when an Error has its message reassigned', () => {
+    const { posted } = setup({
+      modules: [mod('a.tsx', `const e = new Error('x'); e.message = 42; throw e;`)],
+      components: [spec('a.tsx', 'A')],
+    });
+    expect(posted).toHaveLength(1);
+    expect(typeof (posted[0] as { message: unknown }).message).toBe('string');
   });
 
   it('reports a syntax error in a module', () => {

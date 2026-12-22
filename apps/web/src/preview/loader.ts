@@ -43,9 +43,16 @@ class ModuleLoadError extends Error {
   }
 }
 
+const UNSHOWABLE = "A module threw a value that can't be shown";
+
+/** The text of whatever a module threw. Total: untrusted code picks the thrown value. */
 function messageOf(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  return String(error);
+  try {
+    if (error instanceof Error && typeof error.message === 'string') return error.message;
+    return String(error);
+  } catch {
+    return UNSHOWABLE;
+  }
 }
 
 const REACT_MODULES = {
@@ -81,7 +88,8 @@ const refKey = (ref: ComponentRef): string => JSON.stringify([ref.file, ref.expo
 /**
  * Builds the loader for one `load` message. Components that can be previewed have their modules
  * evaluated right away, so a module that throws is reported with `loadError` at once. A component
- * with unresolved imports gets a placeholder and its modules are not evaluated for it.
+ * with unresolved imports gets a placeholder, and the file that hosts it is never evaluated: a
+ * module that requires that file, or a sibling export in it, gets an error instead.
  */
 export function createLoader(message: LoadMessage, hooks: LoaderHooks): Loader {
   const modules = new Map<AppPath, CompiledModule>(message.modules.map((m) => [m.path, m]));
@@ -90,7 +98,28 @@ export function createLoader(message: LoadMessage, hooks: LoaderHooks): Loader {
   const failures = new Map<AppPath, ModuleLoadError>();
   const appliedStyles = new Set<AppPath>();
 
+  // The files that host a component with unresolved imports, and what each is missing. Their code
+  // never runs, whoever asks for it, so a placeholder's file can't be reached by a require or a
+  // sibling export either.
+  const placeholderFiles = new Map<AppPath, string[]>();
+  for (const spec of message.components) {
+    if (spec.unresolvedImports.length === 0) continue;
+    const missing = placeholderFiles.get(spec.ref.file) ?? [];
+    for (const specifier of spec.unresolvedImports) {
+      if (!missing.includes(specifier)) missing.push(specifier);
+    }
+    placeholderFiles.set(spec.ref.file, missing);
+  }
+  const refusedReported = new Set<AppPath>();
+
   function evaluate(path: AppPath): unknown {
+    const missing = placeholderFiles.get(path);
+    if (missing !== undefined) {
+      const list = missing.map((specifier) => `"${specifier}"`).join(', ');
+      throw new Error(
+        `${path} can't be previewed: it imports ${list}, which isn't in the project, so it isn't run`,
+      );
+    }
     const done = records.get(path);
     if (done !== undefined) return done.exports;
     const failure = failures.get(path);
@@ -180,6 +209,11 @@ export function createLoader(message: LoadMessage, hooks: LoaderHooks): Loader {
     components.set(key, result);
     // A missing export isn't a throw, so the module loaded; say what's wrong with it.
     if (result.kind === 'error' && !failures.has(spec.ref.file)) {
+      // A placeholder's file is refused for each sibling that reaches it; say so once.
+      if (placeholderFiles.has(spec.ref.file)) {
+        if (refusedReported.has(spec.ref.file)) continue;
+        refusedReported.add(spec.ref.file);
+      }
       hooks.post({
         type: 'loadError',
         protocol: PREVIEW_PROTOCOL,

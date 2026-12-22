@@ -71,7 +71,7 @@ const ASSET_EXTENSIONS = [
   'ttf',
   'otf',
 ];
-const AMBIENT_FILE = `${APP_ROOT}/__ambient__.d.ts`;
+export const AMBIENT_FILE = `${APP_ROOT}/__ambient__.d.ts`;
 /** Where React's types are looked for from: this package's own node_modules. */
 const ANCHOR_FILE = fileURLToPath(import.meta.url).replaceAll('\\', '/');
 

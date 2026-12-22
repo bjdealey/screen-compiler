@@ -18,7 +18,7 @@ import {
   resolvedImportSchema,
   type AnalyzeResponse,
   type ComponentSpec,
-} from './index';
+} from './index.ts';
 
 const spec: ComponentSpec = {
   ref: { file: 'src/components/Button.tsx', exportName: 'Button' },

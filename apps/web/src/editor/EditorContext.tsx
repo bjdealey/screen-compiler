@@ -20,6 +20,24 @@ export function EditorStoreProvider({
   return <EditorStoreContext.Provider value={store}>{children}</EditorStoreContext.Provider>;
 }
 
+const ReadOnlyContext = createContext(false);
+
+/** Tells the panels below it whether the tab may edit, for the ones that disable themselves. */
+export function ReadOnlyProvider({
+  readOnly,
+  children,
+}: {
+  readOnly: boolean;
+  children: ReactNode;
+}) {
+  return <ReadOnlyContext.Provider value={readOnly}>{children}</ReadOnlyContext.Provider>;
+}
+
+/** True while another tab has the project open for editing. */
+export function useReadOnly(): boolean {
+  return useContext(ReadOnlyContext);
+}
+
 export function useEditorStore(): EditorStore {
   const store = useContext(EditorStoreContext);
   if (!store) throw new Error('useEditorStore needs an EditorStoreProvider above it');

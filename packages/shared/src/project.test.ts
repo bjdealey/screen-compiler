@@ -12,7 +12,7 @@ import {
   type LayoutNode,
   type Project,
   type Screen,
-} from './index';
+} from './index.ts';
 
 function group(children: LayoutNode[] = [], id = 'g'): GroupNode {
   return {

@@ -11,8 +11,8 @@ import {
   type ProjectFile,
   type ProjectSettings,
   type Screen,
-} from './project';
-import { propValueSchema, type PropKind, type PropValue } from './props';
+} from './project.ts';
+import { propValueSchema, type PropKind, type PropValue } from './props.ts';
 
 /** Every /api/* request carries this header with CONTRACT_VERSION as its value. */
 export const CONTRACT_HEADER = 'X-Screen-Compiler-Contract';

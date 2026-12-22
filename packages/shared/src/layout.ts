@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import type { GroupNode } from './project';
+import type { GroupNode } from './project.ts';
 
 const alignMap = {
   start: 'flex-start',

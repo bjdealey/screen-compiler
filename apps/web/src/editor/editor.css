@@ -1,0 +1,54 @@
+.editor {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  font-family: system-ui, sans-serif;
+}
+.editor-header {
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid #d4d4d8;
+}
+.editor-header h1 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+.editor-banner {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  padding: 0.5rem 1rem;
+  background: #fef3c7;
+  color: #451a03;
+  border-bottom: 1px solid #f59e0b;
+}
+.editor-banner-warning {
+  background: #f4f4f5;
+  color: #18181b;
+  border-bottom-color: #a1a1aa;
+}
+.editor-body {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 18rem 1fr 20rem;
+  min-height: 0;
+}
+.editor-left {
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  min-height: 0;
+  border-right: 1px solid #d4d4d8;
+}
+.editor-panel {
+  overflow: auto;
+  padding: 0.5rem;
+}
+.editor-left .editor-panel + .editor-panel {
+  border-top: 1px solid #d4d4d8;
+}
+.editor-body > .editor-panel {
+  border-left: 1px solid #d4d4d8;
+}
+.editor-canvas {
+  overflow: auto;
+  background: #f4f4f5;
+}

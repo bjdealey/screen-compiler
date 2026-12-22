@@ -1,4 +1,8 @@
-import { resolve } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { build, type Rolldown } from 'vite';
 import { describe, expect, it } from 'vitest';
 
@@ -19,6 +23,58 @@ async function buildWeb(): Promise<Rolldown.OutputChunk[] & { assets: string[] }
     assets: outputs.filter((o) => o.type === 'asset').map((o) => o.fileName),
   });
 }
+
+// The budget script that CI runs after `pnpm build`. The test uses its own functions, so the two
+// can't disagree about which chunk is the Tailwind runtime.
+interface BundleSize {
+  BUDGETS: { page: string; limit: number }[];
+  isTailwindRuntime: (key: string, chunk: { file: string; src?: string }) => boolean;
+  reachableChunks: (
+    manifest: Record<string, { file: string; src?: string }>,
+    entry: string,
+  ) => { files: string[]; tailwind: string[]; missing: string[] };
+  check: (dist: string) => { ok: boolean; lines: string[] };
+}
+const bundleSize = (await import(
+  pathToFileURL(resolve(import.meta.dirname, '../../../../scripts/bundle-size.mjs')).href
+)) as BundleSize;
+
+/** Builds the web app into a folder of its own, runs `fn` with it, and removes it. */
+async function withBuiltDist<T>(fn: (dist: string) => Promise<T> | T): Promise<T> {
+  const dist = await mkdtemp(join(tmpdir(), 'preview-bundle-'));
+  // Vitest sets NODE_ENV=test, which makes React's development build the one that is bundled. The
+  // budget is for the production build that `pnpm build` makes.
+  const nodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'production';
+  try {
+    await build({
+      root: webRoot,
+      configFile: resolve(webRoot, 'vite.config.ts'),
+      logLevel: 'silent',
+      build: { outDir: dist, emptyOutDir: true },
+    });
+    return await fn(dist);
+  } finally {
+    if (nodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = nodeEnv;
+    await rm(dist, { recursive: true, force: true });
+  }
+}
+
+const TAILWIND_RUNTIME = /[\\/]@tailwindcss[\\/]browser[\\/]/;
+
+// Whether the chunk called `file` is exactly the Tailwind runtime: every module in it comes from
+// @tailwindcss/browser, and it imports nothing of its own. A chunk that held the runtime and
+// anything else (Sentry, say) is not exempt.
+const isTailwind = (file: string, chunks: Rolldown.OutputChunk[]): boolean =>
+  chunks.some(
+    (c) =>
+      c.fileName === file &&
+      c.moduleIds.length > 0 &&
+      c.moduleIds.every((id) => TAILWIND_RUNTIME.test(id)) &&
+      c.imports.length === 0 &&
+      c.dynamicImports.length === 0,
+  );
 
 // The entry chunk and every chunk it reaches through static imports.
 function reachableFrom(entry: Rolldown.OutputChunk, chunks: Rolldown.OutputChunk[]) {
@@ -44,14 +100,45 @@ describe('the preview bundle', () => {
     const entry = chunks.find((c) => c.isEntry && c.name === 'preview');
     expect(entry, 'a chunk for the preview entry').toBeDefined();
     const reached = reachableFrom(entry!, chunks);
-    const moduleIds = reached.flatMap((c) => c.moduleIds);
+    // The exempt Tailwind chunks are scanned for Sentry too, so the exemption never hides it.
+    const byFile = new Map(chunks.map((c) => [c.fileName, c]));
+    const dynamic = reached.flatMap((c) => c.dynamicImports);
+    const scanned = [...reached, ...dynamic.flatMap((f) => byFile.get(f) ?? [])];
+    const moduleIds = scanned.flatMap((c) => c.moduleIds);
     expect(moduleIds.length).toBeGreaterThan(0);
     expect(moduleIds.filter((id) => /[\\/]@sentry[\\/]|[\\/]src[\\/]sentry\.ts/.test(id))).toEqual(
       [],
     );
-    // Dynamic imports are not in `imports`: no chunk may be reached that way either.
-    expect(reached.flatMap((c) => c.dynamicImports)).toEqual([]);
+    // Dynamic imports are not in `imports`: the only one allowed is the Tailwind runtime.
+    expect(reached.flatMap((c) => c.dynamicImports).filter((f) => !isTailwind(f, chunks))).toEqual(
+      [],
+    );
   }, 30_000);
+
+  it('keeps the Tailwind runtime out of the preview budget, loaded only on demand', async () => {
+    await withBuiltDist(async (dist) => {
+      const manifest = JSON.parse(
+        readFileSync(join(dist, '.vite/manifest.json'), 'utf8'),
+      ) as Record<string, { file: string; src?: string }>;
+      // The way the budget script tells chunks apart: by the manifest's `src` or key.
+      const runtime = Object.entries(manifest).filter(([key, chunk]) =>
+        bundleSize.isTailwindRuntime(key, chunk),
+      );
+      expect(runtime.length, 'a manifest entry for @tailwindcss/browser').toBeGreaterThan(0);
+
+      const preview = bundleSize.reachableChunks(manifest, 'preview.html');
+      expect(preview.missing).toEqual([]);
+      expect(preview.tailwind.sort()).toEqual(runtime.map(([, chunk]) => chunk.file).sort());
+      for (const [, chunk] of runtime) expect(preview.files).not.toContain(chunk.file);
+      // The editor never reaches it.
+      expect(bundleSize.reachableChunks(manifest, 'index.html').tailwind).toEqual([]);
+
+      // And the budget itself passes: the preview, runtime left out, is within its limit.
+      const result = bundleSize.check(dist);
+      expect(result.lines.some((line) => /preview.*kB gzipped/.test(line))).toBe(true);
+      expect(result.ok, result.lines.join('\n')).toBe(true);
+    });
+  }, 60_000);
 
   it('the check can see Sentry: the editor bundle contains it', async () => {
     const chunks = await buildWeb();

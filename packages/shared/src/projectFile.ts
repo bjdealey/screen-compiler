@@ -1,4 +1,4 @@
-import { LIMITS } from './limits';
+import { LIMITS } from './limits.ts';
 import {
   PROJECT_FORMAT,
   PROJECT_VERSION,
@@ -6,7 +6,7 @@ import {
   type LayoutNode,
   type Project,
   type ProjectFile,
-} from './project';
+} from './project.ts';
 
 export type ParseFailure = 'NOT_JSON' | 'NOT_A_PROJECT' | 'NEWER_VERSION' | 'INVALID' | 'TOO_LARGE';
 

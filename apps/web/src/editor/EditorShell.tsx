@@ -1,13 +1,18 @@
 import { useEffect, useState } from 'react';
 import { productName } from '@screen-compiler/shared';
+import type { Persistence } from '../project/persistence.ts';
 import type { EditorStore } from '../project/store.ts';
 import type { AnalyzeInput, AnalyzeResult } from '../api/client.ts';
-import { EditorStoreProvider } from './EditorContext.tsx';
+import { EditorStoreProvider, ReadOnlyProvider } from './EditorContext.tsx';
 import { Inspector } from './Inspector.tsx';
+import { Layers } from './Layers.tsx';
 import { Library } from './Library.tsx';
+import { ProjectMenu } from './ProjectMenu.tsx';
 import { Screens } from './Screens.tsx';
 import { Settings } from './Settings.tsx';
 import { useAnalysis } from './useAnalysis.ts';
+import { PreviewFrame } from '../canvas/PreviewFrame.tsx';
+import { useSaveWarning, useTabState } from './usePersistenceState.ts';
 import { useUndoShortcuts } from './useUndoShortcuts.ts';
 import './editor.css';
 
@@ -15,12 +20,24 @@ export interface EditorShellProps {
   store: EditorStore;
   /** Sends the files to the API. Tests inject one; the editor uses the real client. */
   analyze?: (input: AnalyzeInput) => Promise<AnalyzeResult>;
+  /**
+   * What the editor keeps in the browser. Without it nothing is saved or cached and the tab
+   * always edits (tests, and anywhere the project isn't stored).
+   */
+  persistence?: Persistence;
+  /** True while the project is being read again after this tab took over editing. */
+  reloading?: boolean;
 }
 
 /** The editor page: library and layers on the left, canvas in the centre, inspector on the right. */
-export function EditorShell({ store, analyze }: EditorShellProps) {
-  const { outdated, error } = useAnalysis(store, analyze);
-  useUndoShortcuts(store);
+export function EditorShell({ store, analyze, persistence, reloading = false }: EditorShellProps) {
+  const { outdated, error } = useAnalysis(store, analyze, persistence);
+  const warning = useSaveWarning(persistence);
+  const tab = useTabState(persistence);
+  // Only the tab that holds the lock edits: until it says so, and while the project is read
+  // again after a takeover, nothing in the editor responds.
+  const readOnly = tab.mode !== 'editing' || reloading;
+  useUndoShortcuts(store, !readOnly);
   const [settingsOpen, setSettingsOpen] = useState(false);
   useEffect(() => {
     document.title = productName;
@@ -28,50 +45,72 @@ export function EditorShell({ store, analyze }: EditorShellProps) {
 
   return (
     <EditorStoreProvider store={store}>
-      <div className="editor">
-        <header className="editor-header">
-          <h1>{productName}</h1>
-          <button
-            type="button"
-            aria-expanded={settingsOpen}
-            aria-controls="project-settings"
-            onClick={() => setSettingsOpen((open) => !open)}
-          >
-            Settings
-          </button>
-        </header>
-        {settingsOpen ? (
-          <div id="project-settings" className="editor-settings">
-            <Settings />
-          </div>
-        ) : null}
-        {outdated ? (
-          <div role="alert" className="editor-banner">
-            This editor is out of date. Reload the page to keep working.
-            <button type="button" onClick={() => window.location.reload()}>
-              Reload
+      <ReadOnlyProvider readOnly={readOnly}>
+        <div className="editor">
+          <header className="editor-header">
+            <h1>{productName}</h1>
+            <ProjectMenu persistence={persistence} />
+            <button
+              type="button"
+              aria-expanded={settingsOpen}
+              aria-controls="project-settings"
+              disabled={readOnly}
+              onClick={() => setSettingsOpen((open) => !open)}
+            >
+              Settings
             </button>
-          </div>
-        ) : null}
-        {error ? (
-          <div role="status" className="editor-banner editor-banner-warning">
-            {error}
-          </div>
-        ) : null}
-        <div className="editor-body">
-          <div className="editor-left">
-            <Screens />
-            <aside aria-label="Library" className="editor-panel" data-region="library">
-              <Library />
+          </header>
+          {tab.reason ? (
+            <div
+              role="status"
+              className="editor-banner editor-banner-warning"
+              data-banner="read-only"
+            >
+              {tab.reason}
+            </div>
+          ) : null}
+          {warning ? (
+            <div role="alert" className="editor-banner" data-banner="save-warning">
+              {warning}
+            </div>
+          ) : null}
+          {settingsOpen ? (
+            <div id="project-settings" className="editor-settings" inert={readOnly}>
+              <Settings />
+            </div>
+          ) : null}
+          {outdated ? (
+            <div role="alert" className="editor-banner">
+              This editor is out of date. Reload the page to keep working.
+              <button type="button" onClick={() => window.location.reload()}>
+                Reload
+              </button>
+            </div>
+          ) : null}
+          {error ? (
+            <div role="status" className="editor-banner editor-banner-warning">
+              {error}
+            </div>
+          ) : null}
+          <div className="editor-body" inert={readOnly}>
+            <div className="editor-left">
+              <Screens />
+              <aside aria-label="Library" className="editor-panel" data-region="library">
+                <Library />
+              </aside>
+              <aside aria-label="Layers" className="editor-panel" data-region="layers">
+                <Layers />
+              </aside>
+            </div>
+            <main aria-label="Canvas" className="editor-canvas" data-region="canvas">
+              <PreviewFrame />
+            </main>
+            <aside aria-label="Inspector" className="editor-panel" data-region="inspector">
+              <Inspector />
             </aside>
-            <aside aria-label="Layers" className="editor-panel" data-region="layers" />
           </div>
-          <main aria-label="Canvas" className="editor-canvas" data-region="canvas" />
-          <aside aria-label="Inspector" className="editor-panel" data-region="inspector">
-            <Inspector />
-          </aside>
         </div>
-      </div>
+      </ReadOnlyProvider>
     </EditorStoreProvider>
   );
 }

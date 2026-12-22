@@ -14,6 +14,7 @@ import { Component, createElement, Fragment, type ElementType, type ReactNode } 
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { createMessageHandler, messageOf, type Loader } from './loader.ts';
+import type { StyleStarter } from './styles.ts';
 import { measureNodes, observedElements } from './measure.ts';
 
 // Renders a screen's layout tree in the preview frame and reports where its nodes ended up. It
@@ -154,6 +155,19 @@ function nodeElement(node: LayoutNode, context: Context): ReactNode {
   return node.type === 'group' ? groupElement(node, context) : instanceElement(node, context);
 }
 
+/**
+ * The element a `render` message draws, without a root to draw it into, so a test can serialize
+ * it. `onError` hears each instance that throws.
+ */
+export function screenElement(
+  message: RenderMessage,
+  loader: Loader,
+  onError: (nodeId: NodeId, message: string) => void = () => {},
+): ReactNode {
+  const { mode, revision } = message;
+  return nodeElement(message.screen.root, { loader, mode, revision, onError });
+}
+
 /** The parts of `window` the renderer uses, so a test can stand in for it. */
 export interface RenderView {
   readonly scrollX: number;
@@ -220,14 +234,9 @@ export function createRenderer(options: RendererOptions): Renderer {
     render(message) {
       revision = message.revision;
       mode = message.mode;
-      const context: Context = {
-        loader,
-        mode,
-        revision,
-        onError: (nodeId, text) =>
-          post({ type: 'renderError', protocol: PREVIEW_PROTOCOL, nodeId, message: text }),
-      };
-      flushSync(() => root.render(nodeElement(message.screen.root, context)));
+      const onError = (nodeId: NodeId, text: string): void =>
+        post({ type: 'renderError', protocol: PREVIEW_PROTOCOL, nodeId, message: text });
+      flushSync(() => root.render(screenElement(message, loader, onError)));
       observer.disconnect();
       observer.observe(container);
       if (mode === 'edit')
@@ -247,6 +256,8 @@ export interface RuntimeOptions {
   view: RenderView;
   post(message: PreviewToEditor): void;
   ResizeObserver?: typeof ResizeObserver;
+  /** Applies the owner's CSS when a `load` arrives. */
+  startStyles?: StyleStarter;
 }
 
 /**
@@ -257,17 +268,21 @@ export function createPreviewRuntime(options: RuntimeOptions): (message: EditorT
   const { container, view, post } = options;
   let renderer: Renderer | null = null;
   let waiting: RenderMessage | null = null;
-  const onLoad = createMessageHandler({ post }, (loader) => {
-    renderer = createRenderer({
-      container,
-      view,
-      loader,
-      post,
-      ResizeObserver: options.ResizeObserver,
-    });
-    if (waiting !== null) renderer.render(waiting);
-    waiting = null;
-  });
+  const onLoad = createMessageHandler(
+    { post },
+    (loader) => {
+      renderer = createRenderer({
+        container,
+        view,
+        loader,
+        post,
+        ResizeObserver: options.ResizeObserver,
+      });
+      if (waiting !== null) renderer.render(waiting);
+      waiting = null;
+    },
+    options.startStyles,
+  );
   return (message) => {
     switch (message.type) {
       case 'load':

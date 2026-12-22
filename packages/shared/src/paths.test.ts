@@ -14,7 +14,7 @@ import {
   type PathAlias,
   type Project,
   type Screen,
-} from './index';
+} from './index.ts';
 
 describe('uploadPaths', () => {
   it('drops the selected folder name and keeps the rest', () => {

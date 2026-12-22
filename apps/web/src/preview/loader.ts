@@ -10,6 +10,7 @@ import { PREVIEW_PROTOCOL } from '@screen-compiler/shared';
 import * as React from 'react';
 import * as ReactDom from 'react-dom';
 import * as JsxRuntime from 'react/jsx-runtime';
+import type { StyleStarter } from './styles.ts';
 
 // The module loader of the preview frame. It runs the owner's compiled components, which is
 // untrusted code: the frame's sandbox is what contains it, not anything in here.
@@ -240,16 +241,20 @@ export function createLoader(message: LoadMessage, hooks: LoaderHooks): Loader {
 
 /**
  * Handles the messages the frame accepts. The `load` message is taken once per frame: it can only
- * follow `ready`, and a second one is dropped, so modules are never evaluated twice.
+ * follow `ready`, and a second one is dropped, so modules are never evaluated twice. With
+ * `startStyles`, the global stylesheets are applied before any module runs, and the loader's
+ * `onStyleRequired` applies the rest.
  */
 export function createMessageHandler(
   hooks: LoaderHooks,
   onLoaded: (loader: Loader) => void = () => {},
+  startStyles?: StyleStarter,
 ): (message: EditorToPreview) => void {
   let loaded = false;
   return (message) => {
     if (message.type !== 'load' || loaded) return;
     loaded = true;
-    onLoaded(createLoader(message, hooks));
+    const onStyleRequired = startStyles?.(message) ?? hooks.onStyleRequired;
+    onLoaded(createLoader(message, { ...hooks, onStyleRequired }));
   };
 }

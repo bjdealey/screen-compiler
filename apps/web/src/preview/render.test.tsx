@@ -493,6 +493,23 @@ describe('createPreviewRuntime', () => {
     expect(posted.at(-1)).toMatchObject({ type: 'rendered', scroll: { x: 5, y: 40 } });
   });
 
+  it('starts the styles on the load, before the render', () => {
+    const calls: string[] = [];
+    const { view } = fakeView();
+    const handle = createPreviewRuntime({
+      container,
+      view,
+      post: () => {},
+      ResizeObserver: FakeResizeObserver as unknown as typeof ResizeObserver,
+      startStyles: () => {
+        calls.push('styles');
+        return () => {};
+      },
+    });
+    handle(loadMessage({ modules: [label.module], components: [label.spec] }));
+    expect(calls).toEqual(['styles']);
+  });
+
   it('scrolls even before the load', () => {
     const { handle, view } = runtime();
     handle({ type: 'scrollBy', protocol: 1, dx: 0, dy: 9 });

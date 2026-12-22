@@ -12,7 +12,7 @@ import {
   type LayoutNode,
   type Project,
   type Screen,
-} from './index';
+} from './index.ts';
 
 function group(children: LayoutNode[] = [], id = 'g'): GroupNode {
   return {
@@ -105,6 +105,19 @@ describe('projectSchema', () => {
   it('rejects duplicate file paths', () => {
     const file = { kind: 'css', path: 'a.css', content: '' } as const;
     expect(ok(project({ files: [file, { ...file }] }))).toBe(false);
+  });
+
+  it('does not quote a duplicate path, however long, in its issue message', () => {
+    const long = `${'a'.repeat(5000)}/../b.css`; // not an AppPath, so its own refine fails too
+    const files = [
+      { kind: 'css', path: long, content: '' },
+      { kind: 'css', path: long, content: '' },
+    ];
+    const result = projectSchema.safeParse(project({ files: files as Project['files'] }));
+    expect(result.success).toBe(false);
+    const text = result.success ? '' : JSON.stringify(result.error.issues.map((i) => i.message));
+    expect(text).not.toContain('aaaa');
+    expect(text.length).toBeLessThan(500);
   });
 
   it('rejects a bad format, version or project name', () => {

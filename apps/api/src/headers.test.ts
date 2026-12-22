@@ -1,0 +1,120 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, test } from 'vitest';
+import { CONTRACT_HEADER, CONTRACT_VERSION } from '@screen-compiler/shared';
+import { createApp } from './app.ts';
+import { PREVIEW_CSP, editorCsp, sentryIngestOrigin } from './headers.ts';
+
+const DSN = 'https://publickey@o123.ingest.sentry.io/456';
+const ORIGIN = 'https://o123.ingest.sentry.io';
+
+function webDist(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'headers-'));
+  mkdirSync(join(dir, 'assets'));
+  writeFileSync(join(dir, 'index.html'), '<html>editor</html>');
+  writeFileSync(join(dir, 'preview.html'), '<html>preview</html>');
+  writeFileSync(join(dir, 'assets', 'app.js'), 'export {};');
+  return dir;
+}
+
+function appWith(sentryDsn: string | undefined = DSN) {
+  return createApp({
+    release: { sha: 'x', version: '0.0.0', environment: 'test' },
+    webDist: webDist(),
+    sentryDsn,
+  });
+}
+
+// The policies exactly as written in spec/interfaces.md section 8, as literals, so weakening
+// either one in headers.ts fails here. The editor one has ORIGIN in place of <Sentry ingest origin>.
+const SPEC_EDITOR_CSP =
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src 'self'; connect-src 'self' https://o123.ingest.sentry.io; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+const SPEC_PREVIEW_CSP =
+  "sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; base-uri 'none'; frame-ancestors 'self'";
+
+const csp = (res: Response) => res.headers.get('content-security-policy') ?? '';
+
+describe('the editor pages', () => {
+  test.each(['/', '/index.html', '/some/editor/route'])('%s sends the editor CSP', async (path) => {
+    const res = await appWith().request(path);
+    expect(res.status).toBe(200);
+    expect(csp(res)).toBe(SPEC_EDITOR_CSP);
+    expect(editorCsp(ORIGIN)).toBe(SPEC_EDITOR_CSP);
+    expect(csp(res)).not.toContain('unsafe-eval');
+    expect(csp(res)).toContain(`connect-src 'self' ${ORIGIN};`);
+    expect(csp(res)).toContain("frame-ancestors 'none'");
+  });
+
+  test('connect-src is just self while there is no DSN', async () => {
+    const res = await appWith('').request('/');
+    expect(csp(res)).toContain("connect-src 'self';");
+  });
+});
+
+describe('/preview.html', () => {
+  test('sends the sandboxed preview CSP', async () => {
+    const res = await appWith().request('/preview.html');
+    expect(res.status).toBe(200);
+    expect(csp(res)).toBe(SPEC_PREVIEW_CSP);
+    expect(PREVIEW_CSP).toBe(SPEC_PREVIEW_CSP);
+    expect(csp(res).startsWith('sandbox allow-scripts')).toBe(true);
+    expect(csp(res)).toContain("'unsafe-eval'");
+    expect(csp(res)).toContain("connect-src 'none'");
+    expect(csp(res)).not.toContain(ORIGIN);
+  });
+});
+
+describe('CORS', () => {
+  test('/assets/* allow any origin', async () => {
+    const res = await appWith().request('/assets/app.js');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('access-control-allow-origin')).toBe('*');
+  });
+
+  test('pages and /api/* send no CORS headers', async () => {
+    const app = appWith();
+    const page = await app.request('/');
+    expect(page.headers.get('access-control-allow-origin')).toBeNull();
+    for (const path of ['/api/nope', '/api']) {
+      const res = await app.request(path, {
+        headers: { [CONTRACT_HEADER]: String(CONTRACT_VERSION), Origin: 'https://evil.test' },
+      });
+      expect(res.headers.get('access-control-allow-origin'), path).toBeNull();
+      expect(res.headers.get('access-control-allow-credentials'), path).toBeNull();
+      expect(res.headers.get('content-security-policy'), path).toBeNull();
+    }
+  });
+});
+
+describe('every response', () => {
+  test.each(['/', '/preview.html', '/assets/app.js', '/healthz', '/api/nope', '/api'])(
+    '%s sends nosniff and no-referrer',
+    async (path) => {
+      const res = await appWith().request(path);
+      expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+      expect(res.headers.get('referrer-policy')).toBe('no-referrer');
+    },
+  );
+
+  test('404s and errors send them too', async () => {
+    const app = createApp({
+      release: { sha: 'x', version: '0.0.0', environment: 'test' },
+      sentryDsn: DSN,
+    });
+    const res = await app.request('/missing');
+    expect(res.status).toBe(404);
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(res.headers.get('referrer-policy')).toBe('no-referrer');
+  });
+});
+
+describe('sentryIngestOrigin', () => {
+  test('is the origin of the DSN', () => {
+    expect(sentryIngestOrigin(DSN)).toBe(ORIGIN);
+  });
+
+  test.each([undefined, '', 'not a url', 'javascript:alert(1)'])('is empty for %s', (dsn) => {
+    expect(sentryIngestOrigin(dsn)).toBe('');
+  });
+});

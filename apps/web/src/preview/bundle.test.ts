@@ -63,9 +63,18 @@ async function withBuiltDist<T>(fn: (dist: string) => Promise<T> | T): Promise<T
 
 const TAILWIND_RUNTIME = /[\\/]@tailwindcss[\\/]browser[\\/]/;
 
-// Whether the chunk called `file` is the one that holds the Tailwind runtime.
+// Whether the chunk called `file` is exactly the Tailwind runtime: every module in it comes from
+// @tailwindcss/browser, and it imports nothing of its own. A chunk that held the runtime and
+// anything else (Sentry, say) is not exempt.
 const isTailwind = (file: string, chunks: Rolldown.OutputChunk[]): boolean =>
-  chunks.some((c) => c.fileName === file && c.moduleIds.some((id) => TAILWIND_RUNTIME.test(id)));
+  chunks.some(
+    (c) =>
+      c.fileName === file &&
+      c.moduleIds.length > 0 &&
+      c.moduleIds.every((id) => TAILWIND_RUNTIME.test(id)) &&
+      c.imports.length === 0 &&
+      c.dynamicImports.length === 0,
+  );
 
 // The entry chunk and every chunk it reaches through static imports.
 function reachableFrom(entry: Rolldown.OutputChunk, chunks: Rolldown.OutputChunk[]) {
@@ -91,7 +100,11 @@ describe('the preview bundle', () => {
     const entry = chunks.find((c) => c.isEntry && c.name === 'preview');
     expect(entry, 'a chunk for the preview entry').toBeDefined();
     const reached = reachableFrom(entry!, chunks);
-    const moduleIds = reached.flatMap((c) => c.moduleIds);
+    // The exempt Tailwind chunks are scanned for Sentry too, so the exemption never hides it.
+    const byFile = new Map(chunks.map((c) => [c.fileName, c]));
+    const dynamic = reached.flatMap((c) => c.dynamicImports);
+    const scanned = [...reached, ...dynamic.flatMap((f) => byFile.get(f) ?? [])];
+    const moduleIds = scanned.flatMap((c) => c.moduleIds);
     expect(moduleIds.length).toBeGreaterThan(0);
     expect(moduleIds.filter((id) => /[\\/]@sentry[\\/]|[\\/]src[\\/]sentry\.ts/.test(id))).toEqual(
       [],

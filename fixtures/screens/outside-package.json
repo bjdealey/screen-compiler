@@ -1,0 +1,57 @@
+{
+  "id": "outside-package",
+  "name": "Outside Package",
+  "frame": {
+    "width": 390,
+    "height": 844
+  },
+  "root": {
+    "type": "group",
+    "id": "outside-package-g29",
+    "direction": "column",
+    "gap": 8,
+    "padding": 16,
+    "align": "stretch",
+    "justify": "start",
+    "wrap": false,
+    "grow": false,
+    "children": [
+      {
+        "type": "instance",
+        "id": "i27",
+        "component": {
+          "file": "src/components/Chart.tsx",
+          "exportName": "Chart"
+        },
+        "props": {
+          "values": {
+            "kind": "json",
+            "value": [1, 2, 3]
+          },
+          "active": {
+            "kind": "boolean",
+            "value": true
+          }
+        },
+        "children": null,
+        "grow": false
+      },
+      {
+        "type": "instance",
+        "id": "i28",
+        "component": {
+          "file": "src/components/TypeOnly.tsx",
+          "exportName": "TypeOnly"
+        },
+        "props": {
+          "text": {
+            "kind": "string",
+            "value": "Only a type import"
+          }
+        },
+        "children": null,
+        "grow": false
+      }
+    ]
+  }
+}

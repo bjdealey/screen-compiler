@@ -1,0 +1,189 @@
+{
+  "id": "slots",
+  "name": "Slots",
+  "frame": {
+    "width": 1280,
+    "height": 800
+  },
+  "root": {
+    "type": "group",
+    "id": "slots-g26",
+    "direction": "column",
+    "gap": 8,
+    "padding": 16,
+    "align": "stretch",
+    "justify": "start",
+    "wrap": false,
+    "grow": false,
+    "children": [
+      {
+        "type": "instance",
+        "id": "i18",
+        "component": {
+          "file": "src/components/Slots.tsx",
+          "exportName": "Stack"
+        },
+        "props": {},
+        "children": [
+          {
+            "type": "instance",
+            "id": "i15",
+            "component": {
+              "file": "src/components/Multi.tsx",
+              "exportName": "Alpha"
+            },
+            "props": {
+              "text": {
+                "kind": "string",
+                "value": "Alpha"
+              }
+            },
+            "children": null,
+            "grow": false
+          },
+          {
+            "type": "instance",
+            "id": "i16",
+            "component": {
+              "file": "src/components/Multi.tsx",
+              "exportName": "Divider"
+            },
+            "props": {},
+            "children": null,
+            "grow": false
+          },
+          {
+            "type": "instance",
+            "id": "i17",
+            "component": {
+              "file": "src/components/Multi.tsx",
+              "exportName": "Beta"
+            },
+            "props": {
+              "note": {
+                "kind": "string",
+                "value": "A note"
+              }
+            },
+            "children": "Beta text",
+            "grow": false
+          }
+        ],
+        "grow": false
+      },
+      {
+        "type": "instance",
+        "id": "i19",
+        "component": {
+          "file": "src/components/Slots.tsx",
+          "exportName": "Stack"
+        },
+        "props": {},
+        "children": "Just text",
+        "grow": false
+      },
+      {
+        "type": "instance",
+        "id": "i21",
+        "component": {
+          "file": "src/components/Slots.tsx",
+          "exportName": "Frame"
+        },
+        "props": {
+          "title": {
+            "kind": "string",
+            "value": "Framed"
+          }
+        },
+        "children": [
+          {
+            "type": "instance",
+            "id": "i20",
+            "component": {
+              "file": "src/components/Button.tsx",
+              "exportName": "Button"
+            },
+            "props": {
+              "label": {
+                "kind": "string",
+                "value": "Inside"
+              }
+            },
+            "children": null,
+            "grow": false
+          }
+        ],
+        "grow": true
+      },
+      {
+        "type": "instance",
+        "id": "i23",
+        "component": {
+          "file": "src/components/Slots.tsx",
+          "exportName": "Wrapper"
+        },
+        "props": {},
+        "children": [
+          {
+            "type": "instance",
+            "id": "i22",
+            "component": {
+              "file": "src/components/Banner.tsx",
+              "exportName": "Banner"
+            },
+            "props": {
+              "message": {
+                "kind": "string",
+                "value": "Hello"
+              },
+              "tall": {
+                "kind": "boolean",
+                "value": false
+              }
+            },
+            "children": null,
+            "grow": false
+          }
+        ],
+        "grow": false
+      },
+      {
+        "type": "instance",
+        "id": "i24",
+        "component": {
+          "file": "src/components/Slots.tsx",
+          "exportName": "RenderList"
+        },
+        "props": {
+          "items": {
+            "kind": "json",
+            "value": ["one", "two"]
+          },
+          "children": {
+            "kind": "function",
+            "isAsync": false,
+            "returns": "row"
+          }
+        },
+        "children": null,
+        "grow": false
+      },
+      {
+        "type": "instance",
+        "id": "i25",
+        "component": {
+          "file": "src/components/Multi.tsx",
+          "exportName": "default"
+        },
+        "props": {
+          "count": {
+            "kind": "number",
+            "value": 2
+          }
+        },
+        "children": null,
+        "grow": false
+      }
+    ]
+  }
+}

@@ -3,6 +3,7 @@ import { productName } from '@screen-compiler/shared';
 import type { EditorStore } from '../project/store.ts';
 import type { AnalyzeInput, AnalyzeResult } from '../api/client.ts';
 import { EditorStoreProvider } from './EditorContext.tsx';
+import { Inspector } from './Inspector.tsx';
 import { Library } from './Library.tsx';
 import { Screens } from './Screens.tsx';
 import { Settings } from './Settings.tsx';
@@ -66,7 +67,9 @@ export function EditorShell({ store, analyze }: EditorShellProps) {
             <aside aria-label="Layers" className="editor-panel" data-region="layers" />
           </div>
           <main aria-label="Canvas" className="editor-canvas" data-region="canvas" />
-          <aside aria-label="Inspector" className="editor-panel" data-region="inspector" />
+          <aside aria-label="Inspector" className="editor-panel" data-region="inspector">
+            <Inspector />
+          </aside>
         </div>
       </div>
     </EditorStoreProvider>

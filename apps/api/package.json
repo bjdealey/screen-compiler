@@ -12,6 +12,8 @@
     "@sentry/node": "^11.27.0",
     "@types/react": "^19.3.4",
     "hono": "^5.0.2",
+    "lightningcss": "^1.33.0",
+    "prettier": "^3.10.3",
     "typescript": "~6.0.3"
   }
 }

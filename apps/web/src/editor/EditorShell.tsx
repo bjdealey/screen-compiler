@@ -3,6 +3,7 @@ import { productName } from '@screen-compiler/shared';
 import type { EditorStore } from '../project/store.ts';
 import type { AnalyzeInput, AnalyzeResult } from '../api/client.ts';
 import { EditorStoreProvider } from './EditorContext.tsx';
+import { Screens } from './Screens.tsx';
 import { Settings } from './Settings.tsx';
 import { useAnalysis } from './useAnalysis.ts';
 import { useUndoShortcuts } from './useUndoShortcuts.ts';
@@ -57,6 +58,7 @@ export function EditorShell({ store, analyze }: EditorShellProps) {
         ) : null}
         <div className="editor-body">
           <div className="editor-left">
+            <Screens />
             <aside aria-label="Library" className="editor-panel" data-region="library" />
             <aside aria-label="Layers" className="editor-panel" data-region="layers" />
           </div>

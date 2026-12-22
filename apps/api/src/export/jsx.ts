@@ -1,5 +1,6 @@
 import {
   growWrapperStyle,
+  PROP_NAME_PATTERN,
   groupStyle,
   type ComponentRef,
   type GroupNode,
@@ -83,11 +84,30 @@ function propExpression(value: PropValue): string {
   }
 }
 
-function instanceJsx(node: InstanceNode, nameOf: ComponentName): string {
+const COMPONENT_NAME_PATTERN = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+
+/** The tag name for a component. It is written raw, so it must be an identifier. */
+function tagName(node: InstanceNode, nameOf: ComponentName): string {
   const name = nameOf(node.component);
+  if (!COMPONENT_NAME_PATTERN.test(name)) {
+    throw new Error(`Component name ${JSON.stringify(name)} is not a valid JSX identifier`);
+  }
+  return name;
+}
+
+/** A prop name is written raw as an attribute, so it must be a JSX attribute name. */
+function attributeName(prop: string): string {
+  if (!PROP_NAME_PATTERN.test(prop)) {
+    throw new Error(`Prop name ${JSON.stringify(prop)} is not a valid JSX attribute name`);
+  }
+  return prop;
+}
+
+function instanceJsx(node: InstanceNode, nameOf: ComponentName): string {
+  const name = tagName(node, nameOf);
   const attributes = Object.entries(node.props)
     .filter((entry): entry is [string, PropValue] => entry[1] !== undefined)
-    .map(([prop, value]) => ` ${prop}=${propExpression(value)}`)
+    .map(([prop, value]) => ` ${attributeName(prop)}=${propExpression(value)}`)
     .join('');
   const { children } = node;
   let element: string;
@@ -117,6 +137,9 @@ function nodeJsx(node: LayoutNode, nameOf: ComponentName): string {
  * The JSX for a screen's layout tree, unformatted: a group is a `<div>` with `groupStyle`, a
  * growing instance is wrapped in a `<div>` with `growWrapperStyle`. Strings and text are
  * written as `{"..."}` expressions so whitespace, quotes, braces and `<` survive exactly.
+ *
+ * Throws if a prop name or a component name from `nameOf` is not a valid JSX identifier, since
+ * both are written raw.
  *
  * Walks recursively; screens are validated to nest at most 64 deep.
  */

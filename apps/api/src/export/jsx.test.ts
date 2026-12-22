@@ -235,3 +235,32 @@ describe('layoutToJsx: children', () => {
     expect(jsx).toContain('<Card2 />');
   });
 });
+
+describe('layoutToJsx: untrusted names', () => {
+  const value: PropValue = { kind: 'string', value: 'x' };
+
+  it.each(['a={evil()} b', 'a>b', 'a/b', 'a b', '', '1a', 'a"b', '{...x}'])(
+    'throws on the prop name %j',
+    (key) => {
+      expect(() => layoutToJsx(group({ children: [instance({ [key]: value })] }), nameOf)).toThrow(
+        /prop name/i,
+      );
+    },
+  );
+
+  it('accepts identifier and hyphenated prop names', () => {
+    const out = evaluate(
+      group({ children: [instance({ $a: value, _b2: value, 'aria-label': value })] }),
+    );
+    expect((out.children[0] as Element).props).toEqual({ $a: 'x', _b2: 'x', 'aria-label': 'x' });
+  });
+
+  it.each(['Card x={evil()}', 'A.B', 'a>b', '', '1A'])(
+    'throws on the component name %j',
+    (name) => {
+      expect(() => layoutToJsx(group({ children: [instance()] }), () => name)).toThrow(
+        /component name/i,
+      );
+    },
+  );
+});

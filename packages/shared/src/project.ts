@@ -151,12 +151,20 @@ export const groupNodeSchema: z.ZodType<GroupNode> = z.lazy(() =>
   }),
 );
 
+/**
+ * What a prop's name may be: a JSX attribute name (an identifier, hyphens allowed after the
+ * first character). Project files are untrusted and the name is written raw into exported code.
+ */
+export const PROP_NAME_PATTERN = /^[A-Za-z_$][A-Za-z0-9_$-]*$/;
+
+export const propNameSchema = z.string().regex(PROP_NAME_PATTERN);
+
 export const instanceNodeSchema: z.ZodType<InstanceNode> = z.lazy(() =>
   z.strictObject({
     type: z.literal('instance'),
     id: idSchema,
     component: componentRefSchema,
-    props: z.record(z.string(), propValueSchema),
+    props: z.record(propNameSchema, propValueSchema),
     children: z.union([z.array(layoutNodeSchema), z.string(), z.null()]),
     grow: z.boolean(),
   }),

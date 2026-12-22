@@ -152,7 +152,13 @@ export function UploadDialog({ id: dialogId, onClose }: { id?: string; onClose: 
         <button type="submit">Add pasted file</button>
       </form>
 
-      <div ref={resultRef} tabIndex={-1} aria-label="Upload result" className="upload-result">
+      <div
+        ref={resultRef}
+        role="group"
+        tabIndex={-1}
+        aria-label="Upload result"
+        className="upload-result"
+      >
         {/* Always mounted, so a change of text is announced. */}
         <p role="status">
           {outcome !== null && outcome.errors.length === 0

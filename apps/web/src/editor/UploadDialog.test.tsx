@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import axe from 'axe-core';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
   PROJECT_FORMAT,
@@ -66,6 +67,7 @@ describe('target folder', () => {
     expect(paths(store)).toEqual(['src/index.css', 'src/lib/util.ts']);
     const skipped = within(screen.getByRole('list', { name: 'Skipped files' }));
     expect(skipped.getByText(/kit\/README\.md/)).toBeTruthy();
+    expect(skipped.getByText(/not a source, CSS, image or font file/)).toBeTruthy();
   });
 
   test('picked files land straight in the default folder', async () => {
@@ -92,6 +94,19 @@ describe('limits', () => {
     expect(alert.textContent).toContain('src/components/Big.tsx');
     expect(alert.textContent).toContain('Nothing was added');
     expect(paths(store)).toEqual([]);
+  });
+
+  test('a file too big to read is named, and nothing else is added or announced', async () => {
+    const store = setup();
+    choose('Upload files', [
+      new File(['ok'], 'Small.tsx'),
+      new File(['x'.repeat(600 * 1024)], 'Huge.tsx'),
+    ]);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('src/components/Huge.tsx');
+    expect(alert.textContent).toContain('Nothing was added');
+    expect(paths(store)).toEqual([]);
+    expect(screen.queryByText(/Added/)).toBeNull();
   });
 });
 
@@ -193,6 +208,16 @@ describe('focus after an upload', () => {
   });
 });
 
+describe('a second pick while an upload runs', () => {
+  test('is ignored', async () => {
+    const store = setup();
+    choose('Upload files', [new File(['x'], 'A.tsx')]);
+    choose('Upload files', [new File(['x'], 'B.tsx')]);
+    await screen.findByText('Added 1 file.');
+    expect(paths(store)).toEqual(['src/components/A.tsx']);
+  });
+});
+
 describe('replacing', () => {
   test('a file at a taken path replaces it', async () => {
     const store = setup([{ kind: 'source', path: 'src/components/A.tsx', content: 'old' }]);
@@ -235,5 +260,55 @@ describe('pasted source', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add pasted file' }));
     expect(screen.getByRole('alert').textContent).toContain('/etc/a.tsx');
     expect(paths(store)).toEqual([]);
+  });
+});
+
+describe('accessibility', () => {
+  // The dialog is rendered into a bare jsdom document, so the page-level rules don't apply.
+  const violations = async () => {
+    const results = await axe.run(screen.getByRole('dialog'), {
+      rules: { region: { enabled: false } },
+    });
+    return results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+  };
+
+  test('the dialog has no serious or critical violations when it opens', async () => {
+    setup();
+    expect(await violations()).toEqual([]);
+  });
+
+  test('the result container has a role that can carry its name', () => {
+    setup();
+    expect(screen.getByRole('group', { name: 'Upload result' })).toBe(
+      screen.getByLabelText('Upload result'),
+    );
+  });
+
+  test('none after an upload that added files and skipped some', async () => {
+    setup();
+    choose('Upload a folder', [
+      folderFile('kit/A.tsx', 'export const A = 1;'),
+      folderFile('kit/README.md', '#'),
+    ]);
+    await screen.findByText('Added 1 file.');
+    expect(screen.getByRole('list', { name: 'Skipped files' })).toBeTruthy();
+    expect(await violations()).toEqual([]);
+  });
+
+  test('none after a refusal', async () => {
+    setup([], { limits: { maxNodes: 100, maxDepth: 10, maxFileBytes: 10 } });
+    choose('Upload files', [new File(['x'.repeat(11)], 'Big.tsx')]);
+    await screen.findByRole('alert');
+    expect(await violations()).toEqual([]);
+  });
+
+  test('none after a refused pasted file', async () => {
+    setup();
+    fireEvent.change(screen.getByLabelText('Path for pasted source'), {
+      target: { value: '/etc/a.tsx' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add pasted file' }));
+    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(await violations()).toEqual([]);
   });
 });

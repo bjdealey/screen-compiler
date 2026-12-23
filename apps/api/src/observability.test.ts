@@ -11,6 +11,7 @@ import {
   logPath,
   type RequestLogEntry,
 } from './requestLog.ts';
+import { DEBUG_SENTRY_MESSAGE } from './routes/debugSentry.ts';
 import { NO_DATA_COLLECTION, reportError, scrubEvent, sentryOptions } from './sentry.ts';
 
 type Integration = Extract<NonNullable<Sentry.NodeOptions['integrations']>, unknown[]>[number];
@@ -90,6 +91,28 @@ describe('Sentry never gets a request body', () => {
     await force500();
     expect(sent).toHaveLength(1);
     expect(sent[0]).toContain(MARKER);
+  });
+
+  test('the debug route’s event has a stack trace and the release, and no request body', async () => {
+    const sent = startSentry();
+    attached = { data: MARKER, cookies: { sid: MARKER } };
+    const app = createApp({ release: dev, onError: reportError });
+    const res = await app.request('/api/debug-sentry', { headers: HEADERS });
+    await Sentry.flush(1000);
+    expect(res.status).toBe(500);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).not.toContain(MARKER);
+    const [, [[, event]]] = JSON.parse(sent[0]!) as [unknown, [[unknown, Sentry.ErrorEvent]]];
+    expect(event.release).toBe(dev.sha);
+    expect(event.request).not.toHaveProperty('data');
+    const exception = event.exception?.values?.[0];
+    expect(exception?.value).toBe(DEBUG_SENTRY_MESSAGE);
+    expect(exception?.stacktrace?.frames).toContainEqual(
+      expect.objectContaining({
+        filename: expect.stringMatching(/debugSentry\.ts$/),
+        lineno: expect.any(Number),
+      }),
+    );
   });
 
   test('the settings are the ones the spec fixes', () => {

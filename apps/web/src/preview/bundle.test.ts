@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -162,6 +162,34 @@ describe('the preview bundle', () => {
         readFileSync(join(dist, '.vite/manifest.json'), 'utf8'),
       ) as Record<string, { css?: string[] }>;
       expect(manifest['preview.html']?.css ?? []).toEqual([]);
+    });
+  }, 60_000);
+
+  it('ships the design’s tokens, with editor.css below Tailwind’s utilities', async () => {
+    await withBuiltDist((dist) => {
+      const css = readdirSync(join(dist, 'assets'))
+        .filter((file) => file.endsWith('.css'))
+        .map((file) => readFileSync(join(dist, 'assets', file), 'utf8'))
+        .join('\n');
+      // The order of the layers is the order they are first named in.
+      const names = [...css.matchAll(/@layer ([\w-, ]+)/g)].flatMap((m) => m[1]!.split(/, ?/));
+      expect([...new Set(names)].filter((n) => n !== 'properties')).toEqual([
+        'theme',
+        'base',
+        'components',
+        'utilities',
+      ]);
+      const components = css.indexOf('@layer components{');
+      const utilities = css.indexOf('@layer utilities{');
+      expect(components).toBeGreaterThan(-1);
+      expect(css.indexOf('.editor-header')).toBeGreaterThan(components);
+      expect(css.lastIndexOf('.editor-header')).toBeLessThan(utilities);
+      // The overrides of coss's tokens, and its corners in place of Tailwind's.
+      expect(css).toContain('--input:var(--color-neutral-500)');
+      expect(css).toContain('--ring:var(--color-blue-600)');
+      expect(css).toContain('--destructive:var(--color-red-600)');
+      expect(css).toMatch(/\.rounded-lg\{border-radius:var\(--radius\)\}/);
+      expect(css).toMatch(/@media \(prefers-reduced-motion:reduce\)\{[^}]*transition-duration:0s/);
     });
   }, 60_000);
 

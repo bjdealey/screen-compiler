@@ -1,18 +1,24 @@
 /*
  * The editor's look: coss ui's neutral light theme (cosscom/ui at 30e2d2b, MIT, see LICENSE), with
  * the overrides spec/SPEC-editor-design.md lists. Only main.tsx imports this file: nothing here
- * may reach /preview.html, which renders the owner's components.
+ * may reach /preview.html, which renders the owner's components. coss tokens the editor has no use
+ * for (charts, code, the sidebar's accents) are left out.
  */
 @import 'tailwindcss' source('..');
 /* Below Tailwind's utilities, so a coss class wins over a rule in editor.css. */
 @import '../editor/editor.css' layer(components);
 
 @source not '../preview';
+@source not '../**/*.test.*';
 
 /* Light only. Without this, `dark:` classes would follow the operating system's setting. */
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-sidebar-border: var(--sidebar-border);
@@ -88,16 +94,29 @@
     color: var(--foreground);
   }
 
-  /* Tailwind's reset strips the controls that don't use src/ui yet. #123 removes this. */
-  :where(
-    button,
-    select,
-    textarea,
-    input:not([type='checkbox'], [type='radio'], [type='range'])
-  ):where(:not([data-slot])) {
+  /*
+   * Tailwind's reset strips the parts of the editor that don't use src/ui yet. #123 removes this.
+   * `html` makes each rule as specific as the reset's own, so that it wins by coming later.
+   */
+  html
+    :where(
+      button,
+      select,
+      textarea,
+      input:not([type='checkbox'], [type='radio'], [type='range'])
+    ):where(:not([data-slot])) {
     padding: 0.125rem 0.5rem;
     border: 1px solid var(--input);
     border-radius: 0.375rem;
+  }
+  html :where(button, select, textarea, input):where(:disabled:not([data-slot])) {
+    opacity: 0.64;
+  }
+  html :where(a:not([data-slot])) {
+    text-decoration: underline;
+  }
+  html :where(h1, h2, h3) {
+    font-weight: 600;
   }
 }
 

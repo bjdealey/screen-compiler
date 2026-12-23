@@ -24,9 +24,16 @@ import { useEditorState, useEditorStore } from './EditorContext.tsx';
 
 interface Outcome {
   added: string[];
+  /** The file a paste replaced; it is in `added` too. */
+  replaced?: string;
   skipped: SkippedFile[];
   /** One line each; when there are any, nothing was added. */
   errors: string[];
+}
+
+function summaryOf({ added, replaced }: Outcome): string {
+  if (replaced !== undefined) return `Replaced ${replaced}.`;
+  return `Added ${added.length} ${added.length === 1 ? 'file' : 'files'}.`;
 }
 
 /** Brings a folder, picked files or pasted source into the project, all together or not at all. */
@@ -35,7 +42,12 @@ export function UploadDialog({ id: dialogId, onClose }: { id?: string; onClose: 
   const componentsDir = useEditorState((s) => s.project.settings.componentsDir);
   const id = useId();
   const [targetDir, setTargetDir] = useState(componentsDir);
-  const [pastePath, setPastePath] = useState(() => defaultPastePath(componentsDir));
+  const [pastePath, setPastePath] = useState(() =>
+    defaultPastePath(componentsDir, store.getState().project.files),
+  );
+  const replaces = useEditorState((s) =>
+    s.project.files.some((file) => file.path === pastePath.trim()),
+  );
   const [pasteText, setPasteText] = useState('');
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   // A ref, not state: the file inputs stay enabled (disabling the focused one drops focus to
@@ -105,12 +117,15 @@ export function UploadDialog({ id: dialogId, onClose }: { id?: string; onClose: 
     event.preventDefault();
     const pasted = pastedFile(pastePath, pasteText);
     if (!pasted.ok) return setOutcome({ added: [], skipped: [], errors: [pasted.error] });
+    const { path } = pasted.file;
     const result = store.putFiles([pasted.file]);
-    setOutcome({
-      added: result.ok ? [pasted.file.path] : [],
-      skipped: [],
-      errors: result.ok ? [] : result.error.split('\n'),
-    });
+    if (!result.ok) {
+      return setOutcome({ added: [], skipped: [], errors: result.error.split('\n') });
+    }
+    setOutcome({ added: [path], ...(replaces ? { replaced: path } : {}), skipped: [], errors: [] });
+    // Ready for the next one. With the source gone, a double click can't add it twice.
+    setPasteText('');
+    setPastePath(defaultPastePath(componentsDir, store.getState().project.files));
   };
 
   return (
@@ -164,8 +179,8 @@ export function UploadDialog({ id: dialogId, onClose }: { id?: string; onClose: 
           value={pasteText}
           onChange={(event) => setPasteText(event.target.value)}
         />
-        <Button type="submit" size="sm">
-          Add pasted file
+        <Button type="submit" size="sm" disabled={pasteText.trim() === ''}>
+          {replaces ? 'Replace file' : 'Add pasted file'}
         </Button>
       </form>
 
@@ -178,9 +193,7 @@ export function UploadDialog({ id: dialogId, onClose }: { id?: string; onClose: 
       >
         {/* Always mounted, so a change of text is announced. */}
         <p role="status">
-          {outcome !== null && outcome.errors.length === 0
-            ? `Added ${outcome.added.length} ${outcome.added.length === 1 ? 'file' : 'files'}.`
-            : ''}
+          {outcome !== null && outcome.errors.length === 0 ? summaryOf(outcome) : ''}
         </p>
         {outcome !== null && outcome.errors.length > 0 ? (
           <Alert variant="error">

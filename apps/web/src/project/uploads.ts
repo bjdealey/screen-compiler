@@ -186,9 +186,16 @@ export async function prepareUpload(
   };
 }
 
-/** The path a pasted file starts with. */
-export function defaultPastePath(componentsDir: AppPath): AppPath {
-  return `${componentsDir.replace(/\/+$/, '')}/Untitled.tsx`;
+/** The path a pasted file starts with: the first of Untitled.tsx, Untitled-2.tsx… that is free. */
+export function defaultPastePath(
+  componentsDir: AppPath,
+  files: readonly { path: AppPath }[],
+): AppPath {
+  const taken = new Set(files.map((file) => file.path));
+  const base = `${componentsDir.replace(/\/+$/, '')}/Untitled`;
+  let path = `${base}.tsx`;
+  for (let n = 2; taken.has(path); n += 1) path = `${base}-${n}.tsx`;
+  return path;
 }
 
 /** A target folder as typed: trimmed, without a trailing slash, and a valid app path. */

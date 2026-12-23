@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { ApiFailure } from '../errors.ts';
 import { backoffMs, WorkerPool, type PoolOptions } from './pool.ts';
 
@@ -459,7 +459,7 @@ describe('workers kept ready', () => {
     await expect.poll(() => pool.warm).toBe(true);
     await pool.run('a', 'echo', 1);
     // It starts as soon as the used worker has exited.
-    await expect.poll(() => pool.spawned).toBe(2);
+    await vi.waitFor(() => expect(pool.spawned).toBe(2));
     await expect.poll(() => pool.warm).toBe(true);
     await sleep(200);
     expect(pool.spawned).toBe(2);
@@ -490,7 +490,7 @@ describe('a worker that never gets ready', () => {
     );
     expect(error).toBeInstanceOf(Error);
     expect(error).not.toBeInstanceOf(ApiFailure);
-    await expect.poll(() => pool.workers).toBe(0);
+    await vi.waitFor(() => expect(pool.workers).toBe(0));
     expect(pool.load).toEqual({ running: 0, queued: 0 });
     // The client is free again, and the backoff keeps the pool from starting the next at once.
     await expect(pool.run('a', 'echo', null)).rejects.toThrow('failed to start');

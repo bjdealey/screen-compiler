@@ -54,6 +54,20 @@ describe('a pool that is never closed', () => {
     },
   );
 
+  // The second job has no worker until the first one's has exited and been replaced.
+  test(
+    'holds the process while a job waits for a used worker to exit and be replaced',
+    { timeout },
+    async () => {
+      const body = `
+        for (const client of ['a', 'b', 'c']) {
+          pool.run(client, 'echo', client).then((v) => process.stdout.write(v));
+        }
+      `;
+      await expect(runUnclosed(body)).resolves.toMatch(/^(?=.*a)(?=.*b)(?=.*c).{3}$/);
+    },
+  );
+
   test('lets the process exit after a payload that cannot be sent', { timeout }, async () => {
     const body = `pool.run('a', 'echo', () => 0).catch(() => process.stdout.write('refused'));`;
     await expect(runUnclosed(body)).resolves.toBe('refused');

@@ -13,6 +13,7 @@ const workerTests = [
   'apps/api/src/health.test.ts',
   'apps/api/src/start.test.ts',
   'apps/api/src/analyze/index.test.ts',
+  'apps/api/src/memory.test.ts',
 ];
 
 export default defineConfig({

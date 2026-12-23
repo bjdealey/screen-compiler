@@ -1,3 +1,4 @@
+import './zodConfig.ts';
 import { z } from 'zod';
 import { compiledModuleSchema, compiledStyleSchema, type CompiledModule } from './api.ts';
 import type { ComponentSpec, CompiledStyle } from './api.ts';

@@ -2,6 +2,7 @@ import { useId, useMemo, useRef, useState } from 'react';
 import { Button } from '../ui/button.tsx';
 import { Input } from '../ui/fields.tsx';
 import { useEditorState } from './EditorContext.tsx';
+import { CossNotice } from './CossNotice.tsx';
 import { ComponentList } from './ComponentList.tsx';
 import { UploadDialog } from './UploadDialog.tsx';
 import { FileList } from './FileList.tsx';
@@ -61,6 +62,7 @@ export function Library() {
           }}
         />
       ) : null}
+      <CossNotice />
       <h2>Files</h2>
       <FileList files={shownFiles} filtered={needle !== ''} />
       <h2>Components</h2>

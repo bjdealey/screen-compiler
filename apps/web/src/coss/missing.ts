@@ -81,7 +81,10 @@ export function missingCossFiles(
     const key = [`${folder}/${match[2]}.tsx`, `${folder}/${match[2]}.ts`].find((candidate) =>
       Object.hasOwn(registry.files, candidate),
     );
-    if (key === undefined) continue;
+    // The analysis can be older than the project: the file may have arrived since.
+    if (key === undefined || resolveImport(specifier, base, present, aliases).kind === 'file') {
+      continue;
+    }
     asked.add(key);
     add(key, base);
   }

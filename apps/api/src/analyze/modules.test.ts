@@ -64,7 +64,7 @@ describe('compileModules on fixtures/components', () => {
       path: `${DIR}/lib/greet.ts`,
     });
     expect(find('Counter.tsx').imports['react']).toEqual({ kind: 'react', module: 'react' });
-    expect(find('Chart.tsx').imports['clsx']).toEqual({ kind: 'external' });
+    expect(find('Chart.tsx').imports['date-fns']).toEqual({ kind: 'external' });
   });
 
   it('removes type-only imports, so TypeOnly requires nothing outside', () => {
@@ -85,11 +85,11 @@ describe('compileModules on fixtures/components', () => {
     const { components } = findComponents(request);
     for (const component of components) {
       if (component.name === 'Chart') {
-        expect(component.unresolvedImports).toEqual(['clsx']);
+        expect(component.unresolvedImports).toEqual(['date-fns']);
         expect(component.problems).toContainEqual({
           code: 'UNRESOLVED_IMPORT',
-          message: expect.stringContaining('clsx') as string,
-          specifier: 'clsx',
+          message: expect.stringContaining('date-fns') as string,
+          specifier: 'date-fns',
         });
       } else {
         expect(component.unresolvedImports).toEqual([]);

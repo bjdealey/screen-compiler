@@ -22,25 +22,15 @@ import { screenElement } from './render.tsx';
 /**
  * `Chart` imports an outside package, which a real app has installed. The preview would show a
  * placeholder for it, so this stands in for the package on both sides and a screen that uses it
- * can be compared. It is the part of `clsx` that the fixtures use.
+ * can be compared. It is the part of `date-fns` that the fixtures use.
  */
-const CLSX_PATH = 'node_modules/clsx/index.js';
-const CLSX_CODE = `
-function clsx() {
-  var classes = [];
-  for (var i = 0; i < arguments.length; i++) {
-    var input = arguments[i];
-    if (!input) continue;
-    if (typeof input === 'string' || typeof input === 'number') classes.push(String(input));
-    else if (Array.isArray(input)) classes.push(clsx.apply(null, input));
-    else for (var key in input) if (input[key]) classes.push(key);
-  }
-  return classes.filter(Boolean).join(' ');
-}
-exports.clsx = clsx;
-exports.default = clsx;
+const DATE_FNS_PATH = 'node_modules/date-fns/index.js';
+const DATE_FNS_CODE = `
+exports.weeksToDays = function (weeks) {
+  return Math.trunc(weeks * 7);
+};
 `;
-const OUTSIDE_PACKAGES: Record<string, string> = { clsx: CLSX_PATH };
+const OUTSIDE_PACKAGES: Record<string, string> = { 'date-fns': DATE_FNS_PATH };
 
 const settings = defaultSettings();
 const request = fixtureRequest();
@@ -64,7 +54,7 @@ function withOutsidePackages(modules: CompiledModule[]): CompiledModule[] {
       }),
     ),
   }));
-  return [...provided, { path: CLSX_PATH, code: CLSX_CODE, imports: {} }];
+  return [...provided, { path: DATE_FNS_PATH, code: DATE_FNS_CODE, imports: {} }];
 }
 
 export interface ParityResult {

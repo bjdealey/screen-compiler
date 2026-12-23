@@ -14,6 +14,8 @@ import { Screens } from './Screens.tsx';
 import { Settings } from './Settings.tsx';
 import { useAnalysis } from './useAnalysis.ts';
 import { Canvas } from '../canvas/Canvas.tsx';
+import { Alert, AlertAction } from '../ui/alert.tsx';
+import { Button } from '../ui/button.tsx';
 import { useSaveWarning, useTabState } from './usePersistenceState.ts';
 import { useUndoShortcuts } from './useUndoShortcuts.ts';
 
@@ -64,30 +66,35 @@ export function EditorShell({ store, analyze, persistence, reloading = false }: 
           <header className="editor-header">
             <h1>{productName}</h1>
             <ProjectMenu persistence={persistence} />
-            <button
-              type="button"
+            <Button
+              variant="outline"
+              size="sm"
               aria-expanded={settingsOpen}
               aria-controls="project-settings"
               disabled={readOnly}
               onClick={() => setSettingsOpen((open) => !open)}
             >
               Settings
-            </button>
+            </Button>
             <ExportButton ref={exportButton} onClick={() => setExportOpen(true)} />
           </header>
           {tab.reason ? (
-            <div
+            <Alert
               role="status"
-              className="editor-banner editor-banner-warning"
+              className="editor-banner rounded-none border-x-0 border-t-0"
               data-banner="read-only"
             >
               {tab.reason}
-            </div>
+            </Alert>
           ) : null}
           {warning ? (
-            <div role="alert" className="editor-banner" data-banner="save-warning">
+            <Alert
+              variant="warning"
+              className="editor-banner rounded-none border-x-0 border-t-0"
+              data-banner="save-warning"
+            >
               {warning}
-            </div>
+            </Alert>
           ) : null}
           {settingsOpen ? (
             <div id="project-settings" className="editor-settings" inert={readOnly}>
@@ -95,17 +102,23 @@ export function EditorShell({ store, analyze, persistence, reloading = false }: 
             </div>
           ) : null}
           {outdated ? (
-            <div role="alert" className="editor-banner">
+            <Alert variant="warning" className="editor-banner rounded-none border-x-0 border-t-0">
               This editor is out of date. Reload the page to keep working.
-              <button type="button" onClick={() => window.location.reload()}>
-                Reload
-              </button>
-            </div>
+              <AlertAction>
+                <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
+                  Reload
+                </Button>
+              </AlertAction>
+            </Alert>
           ) : null}
           {error ? (
-            <div role="status" className="editor-banner editor-banner-warning">
+            <Alert
+              variant="warning"
+              role="status"
+              className="editor-banner rounded-none border-x-0 border-t-0"
+            >
               {error}
-            </div>
+            </Alert>
           ) : null}
           <DroppedPropsNotice dropped={dropped} onDismiss={dismissDropped} />
           <div className="editor-body" inert={readOnly}>

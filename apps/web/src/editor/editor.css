@@ -2,22 +2,27 @@
   display: flex;
   flex-direction: column;
   height: 100vh;
-  font-family: system-ui, sans-serif;
+  font-size: 0.8125rem;
 }
-.editor-header {
-  padding: 0.5rem 1rem;
-  border-bottom: 1px solid #d4d4d8;
-}
+/* One row: the status text gives way first. A notice, when there is one, goes under it. */
 .editor-header {
   display: flex;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 0.5rem;
   align-items: center;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+.editor-header h1 {
+  margin-right: 0.25rem;
+  font-size: 0.875rem;
+  font-weight: 600;
 }
 .editor-settings {
   max-height: 50vh;
   overflow: auto;
   padding: 0.5rem 1rem;
-  border-bottom: 1px solid #d4d4d8;
+  border-bottom: 1px solid var(--border);
 }
 .settings {
   display: grid;
@@ -47,50 +52,40 @@
 .settings-error {
   color: #b91c1c;
 }
-.editor-header h1 {
-  margin: 0;
-  font-size: 1.125rem;
-}
+/* A banner is an Alert that runs the full width, between the header and the panels. */
 .editor-banner {
-  display: flex;
-  gap: 1rem;
-  align-items: center;
-  padding: 0.5rem 1rem;
-  background: #fef3c7;
-  color: #451a03;
-  border-bottom: 1px solid #f59e0b;
+  flex-shrink: 0;
 }
-.editor-banner-warning {
-  background: #f4f4f5;
-  color: #18181b;
-  border-bottom-color: #a1a1aa;
+.editor-banner ul {
+  padding-left: 1.25rem;
+  list-style: disc;
 }
 .editor-body {
   flex: 1;
   display: grid;
-  grid-template-columns: 18rem 1fr 20rem;
+  grid-template-columns: 17.5rem minmax(0, 1fr) 18.5rem;
   min-height: 0;
 }
 .editor-left {
   display: grid;
   grid-template-rows: auto 1fr 1fr;
   min-height: 0;
-  border-right: 1px solid #d4d4d8;
+  border-right: 1px solid var(--border);
 }
 .editor-panel {
   overflow: auto;
-  padding: 0.5rem;
+  padding: 0.75rem;
 }
 .editor-left .editor-panel + .editor-panel {
-  border-top: 1px solid #d4d4d8;
+  border-top: 1px solid var(--border);
 }
 .editor-body > .editor-panel {
-  border-left: 1px solid #d4d4d8;
+  border-left: 1px solid var(--border);
 }
 .editor-canvas {
   overflow: auto;
   scrollbar-gutter: stable;
-  background: #f4f4f5;
+  background: var(--sidebar);
 }
 .canvas-toolbar {
   display: flex;
@@ -357,40 +352,47 @@
 .layers-row[data-drop='inside'] {
   border-color: #1d4ed8;
 }
+/* Its parts are items of the header's row. */
 .project-menu {
+  display: contents;
+}
+.project-menu-anchor {
   position: relative;
-  display: flex;
-  gap: 0.5rem;
-  align-items: center;
-  flex-wrap: wrap;
 }
 .project-menu-list {
   position: absolute;
-  top: 100%;
+  top: calc(100% + 0.25rem);
   left: 0;
   z-index: 10;
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
-  min-width: 14rem;
-  padding: 0.5rem;
-  background: #fff;
-  border: 1px solid #d4d4d8;
-  border-radius: 0.25rem;
+  width: 18rem;
+  padding: 0.25rem;
+  background: var(--popover);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px var(--shadow);
 }
 .project-menu-confirm {
-  padding: 0.5rem 0;
-  max-width: 22rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+  padding: 0.5rem;
+  border-top: 1px solid var(--border);
 }
 .project-menu-status {
-  color: #52525b;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.project-menu-error {
-  color: #991b1b;
-}
-.project-menu-error p,
-.project-menu-notice p {
-  margin: 0;
+.project-menu-notice {
+  order: 1;
+  flex-basis: 100%;
 }
 
 .export-backdrop {

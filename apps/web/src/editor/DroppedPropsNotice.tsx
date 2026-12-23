@@ -1,4 +1,6 @@
 import type { DroppedProp } from '../project/reconcile.ts';
+import { Alert, AlertAction } from '../ui/alert.tsx';
+import { Button } from '../ui/button.tsx';
 
 const WHY = {
   REMOVED: 'no longer exists',
@@ -15,7 +17,11 @@ export function DroppedPropsNotice({
 }) {
   if (dropped.length === 0) return null;
   return (
-    <div role="status" className="editor-banner editor-banner-warning" data-banner="dropped-props">
+    <Alert
+      role="status"
+      className="editor-banner rounded-none border-x-0 border-t-0"
+      data-banner="dropped-props"
+    >
       <div>
         <p>
           {dropped.length === 1 ? '1 prop was' : `${dropped.length} props were`} dropped because the
@@ -29,9 +35,11 @@ export function DroppedPropsNotice({
           ))}
         </ul>
       </div>
-      <button type="button" onClick={onDismiss}>
-        Dismiss
-      </button>
-    </div>
+      <AlertAction>
+        <Button variant="outline" size="sm" onClick={onDismiss}>
+          Dismiss
+        </Button>
+      </AlertAction>
+    </Alert>
   );
 }

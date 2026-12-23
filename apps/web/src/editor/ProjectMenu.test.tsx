@@ -88,6 +88,13 @@ describe('download', () => {
     expect(screen.getByText(/Not downloaded yet/)).toBeTruthy();
   });
 
+  test('has the whole status in a title, since a narrow header cuts it short', () => {
+    setup();
+    const status = document.querySelector('[data-status="last-downloaded"]')!;
+    expect(status.getAttribute('title')).toBe(status.textContent);
+    expect(status.textContent).toMatch(/Clearing this site’s data .* hasn’t been downloaded\.$/);
+  });
+
   test('says so when the browser refuses the file, and records nothing', async () => {
     const { fake, saveFile } = setup();
     saveFile.mockImplementation(() => {
@@ -384,6 +391,21 @@ describe('new project', () => {
     expect(fake.data.get(META_KEY)).toEqual({ lastDownloadedAt: null });
     expect(await screen.findByText(/Not downloaded yet/)).toBeTruthy();
   });
+});
+
+test('only the buttons that replace the project look destructive', () => {
+  setup();
+  openMenu();
+  const destructive = () =>
+    screen
+      .getAllByRole('button')
+      .filter((button) => button.classList.contains('bg-destructive'))
+      .map((button) => button.textContent);
+  expect(destructive()).toEqual([]);
+  fireEvent.click(screen.getByRole('button', { name: 'New project' }));
+  expect(destructive()).toEqual(['Start a new project']);
+  fireEvent.click(screen.getByRole('button', { name: 'Open project…' }));
+  expect(destructive()).toEqual(['Choose a file to open']);
 });
 
 describe('read-only tab', () => {

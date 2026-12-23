@@ -9,6 +9,12 @@ import {
 } from '../project/projectFileActions.ts';
 import { reportError } from '../sentry.ts';
 import { useEditorStore, useReadOnly } from './EditorContext.tsx';
+import { Alert } from '../ui/alert.tsx';
+import { Button } from '../ui/button.tsx';
+
+const NEVER_DOWNLOADED = 'Not downloaded yet.';
+const DATA_WARNING =
+  'Clearing this site’s data in the browser deletes a project that hasn’t been downloaded.';
 
 export interface ProjectMenuProps {
   /** Where the project and when it was last downloaded are kept. Without it nothing is stored. */
@@ -201,6 +207,7 @@ export function ProjectMenu({
   };
 
   const downloaded = lastDownloadedAt ? new Date(lastDownloadedAt) : null;
+  const when = downloaded ? `Last downloaded ${downloaded.toLocaleString()}.` : NEVER_DOWNLOADED;
 
   return (
     <div
@@ -209,82 +216,100 @@ export function ProjectMenu({
         if (event.key === 'Escape' && open) close();
       }}
     >
-      <button
-        ref={trigger}
-        type="button"
-        aria-expanded={open && !readOnly}
-        aria-controls={menuId}
-        disabled={readOnly}
-        onClick={() => {
-          setOpen((current) => !current);
-          setConfirming(null);
-        }}
-      >
-        Project
-      </button>
-      {open && !readOnly ? (
-        <div id={menuId} className="project-menu-list" role="group" aria-label="Project">
-          <button type="button" disabled={busy} onClick={() => void download()}>
-            Download project
-          </button>
-          <button
-            ref={openButton}
-            type="button"
-            disabled={busy}
-            aria-expanded={confirming === 'open'}
-            onClick={() => setConfirming('open')}
-          >
-            Open project…
-          </button>
-          <button
-            ref={newButton}
-            type="button"
-            disabled={busy}
-            aria-expanded={confirming === 'new'}
-            onClick={() => setConfirming('new')}
-          >
-            New project
-          </button>
-          {confirming === 'open' ? (
-            <div
-              role="alertdialog"
-              aria-label="Open project"
-              aria-describedby={warningId}
-              className="project-menu-confirm"
+      <div className="project-menu-anchor">
+        <Button
+          ref={trigger}
+          variant="outline"
+          size="sm"
+          aria-expanded={open && !readOnly}
+          aria-controls={menuId}
+          disabled={readOnly}
+          onClick={() => {
+            setOpen((current) => !current);
+            setConfirming(null);
+          }}
+        >
+          Project
+        </Button>
+        {open && !readOnly ? (
+          <div id={menuId} className="project-menu-list" role="group" aria-label="Project">
+            <Button
+              className="justify-start"
+              variant="ghost"
+              size="sm"
+              disabled={busy}
+              onClick={() => void download()}
             >
-              <p id={warningId}>
-                Opening a project replaces the project in this editor, and undo can’t bring it back.
-                Download it first if you want to keep it.
-              </p>
-              <button type="button" onClick={chooseFile}>
-                Choose a file to open
-              </button>
-              <button ref={cancelButton} type="button" onClick={cancelConfirm}>
-                Cancel
-              </button>
-            </div>
-          ) : null}
-          {confirming === 'new' ? (
-            <div
-              role="alertdialog"
-              aria-label="New project"
-              aria-describedby={warningId}
-              className="project-menu-confirm"
+              Download project
+            </Button>
+            <Button
+              ref={openButton}
+              className="justify-start"
+              variant="ghost"
+              size="sm"
+              disabled={busy}
+              aria-expanded={confirming === 'open'}
+              onClick={() => setConfirming('open')}
             >
-              <p id={warningId}>
-                A new project clears the copy saved in this browser, and undo can’t bring it back.
-                Download the project first if you want to keep it.
-              </p>
-              <button type="button" disabled={busy} onClick={() => void startNew()}>
-                Start a new project
-              </button>
-              <button ref={cancelButton} type="button" onClick={cancelConfirm}>
-                Cancel
-              </button>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
+              Open project…
+            </Button>
+            <Button
+              ref={newButton}
+              className="justify-start"
+              variant="ghost"
+              size="sm"
+              disabled={busy}
+              aria-expanded={confirming === 'new'}
+              onClick={() => setConfirming('new')}
+            >
+              New project
+            </Button>
+            {confirming === 'open' ? (
+              <div
+                role="alertdialog"
+                aria-label="Open project"
+                aria-describedby={warningId}
+                className="project-menu-confirm"
+              >
+                <p id={warningId}>
+                  Opening a project replaces the project in this editor, and undo can’t bring it
+                  back. Download it first if you want to keep it.
+                </p>
+                <Button variant="destructive" size="sm" onClick={chooseFile}>
+                  Choose a file to open
+                </Button>
+                <Button ref={cancelButton} variant="outline" size="sm" onClick={cancelConfirm}>
+                  Cancel
+                </Button>
+              </div>
+            ) : null}
+            {confirming === 'new' ? (
+              <div
+                role="alertdialog"
+                aria-label="New project"
+                aria-describedby={warningId}
+                className="project-menu-confirm"
+              >
+                <p id={warningId}>
+                  A new project clears the copy saved in this browser, and undo can’t bring it back.
+                  Download the project first if you want to keep it.
+                </p>
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => void startNew()}
+                >
+                  Start a new project
+                </Button>
+                <Button ref={cancelButton} variant="outline" size="sm" onClick={cancelConfirm}>
+                  Cancel
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
       <input
         ref={fileInput}
         type="file"
@@ -294,27 +319,32 @@ export function ProjectMenu({
         tabIndex={-1}
         onChange={(event) => void opened(event)}
       />
-      <small className="project-menu-status" data-status="last-downloaded">
+      <small
+        className="project-menu-status"
+        data-status="last-downloaded"
+        title={`${when} ${DATA_WARNING}`}
+      >
         {downloaded ? (
           <>
             Last downloaded{' '}
             <time dateTime={lastDownloadedAt ?? undefined}>{downloaded.toLocaleString()}</time>.
           </>
         ) : (
-          'Not downloaded yet.'
+          NEVER_DOWNLOADED
         )}{' '}
-        Clearing this site’s data in the browser deletes a project that hasn’t been downloaded.
+        {DATA_WARNING}
       </small>
       {notice ? (
-        <div
+        <Alert
           id={noticeId}
+          variant={notice.kind === 'error' ? 'error' : 'default'}
           role={notice.kind === 'error' ? 'alert' : 'status'}
-          className={notice.kind === 'error' ? 'project-menu-error' : 'project-menu-notice'}
+          className="project-menu-notice"
         >
           {notice.messages.map((message) => (
             <p key={message}>{message}</p>
           ))}
-        </div>
+        </Alert>
       ) : null}
     </div>
   );

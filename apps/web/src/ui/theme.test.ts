@@ -103,11 +103,18 @@ const PAIRS: [what: string, front: Rgba, back: Rgba, needs: number][] = [
   ['help text on a hovered row', token('--muted-foreground'), over(token('--accent'), white), TEXT],
   ['help text on the canvas surround', token('--muted-foreground'), token('--sidebar'), TEXT],
   ['a primary button', token('--primary-foreground'), token('--primary'), TEXT],
+  ['a hovered primary button', token('--primary-foreground'), tint('--primary', 90), TEXT],
   ['a destructive button', [1, 1, 1, 1], token('--destructive'), TEXT],
   ['a hovered destructive button', [1, 1, 1, 1], tint('--destructive', 90), TEXT],
   ['error text', token('--destructive-foreground'), white, TEXT],
   ['error text in an Alert', token('--destructive-foreground'), tint('--destructive', 4), TEXT],
   ['warning text', token('--warning-foreground'), white, TEXT],
+  [
+    'warning text on a hovered row',
+    token('--warning-foreground'),
+    over(token('--accent'), white),
+    TEXT,
+  ],
   ['warning text in an Alert', token('--warning-foreground'), tint('--warning', 4), TEXT],
   ['selected text', token('--selection-foreground'), token('--selection-muted'), TEXT],
 ];

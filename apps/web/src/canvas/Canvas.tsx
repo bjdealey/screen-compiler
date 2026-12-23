@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { useEditorState, useEditorStore } from '../editor/EditorContext.tsx';
+import { Alert } from '../ui/alert.tsx';
 import { Button } from '../ui/button.tsx';
 import { Input, Range } from '../ui/fields.tsx';
 import { DragDrop } from './DragDrop.tsx';
@@ -88,14 +89,14 @@ function FrameSizeForm({ screenId, frame }: { screenId: string; frame: FrameSize
             onChange={(e) => setHeight(e.target.value)}
           />
         </label>
-        <Button type="submit" variant="outline" size="sm">
+        <Button type="submit" size="sm">
           Set size
         </Button>
       </form>
       {problem ? (
-        <p role="alert" className="canvas-problem">
+        <Alert variant="error" className="canvas-problem">
           {problem}
-        </p>
+        </Alert>
       ) : null}
     </>
   );
@@ -163,9 +164,9 @@ export function Canvas() {
         </Button>
       </div>
       {dropProblem ? (
-        <p role="alert" className="canvas-problem">
+        <Alert variant="error" className="canvas-problem">
           {dropProblem}
-        </p>
+        </Alert>
       ) : null}
       {/* A tab stop, so that the arrow keys can scroll it. */}
       <div ref={area} className="canvas-area" role="region" aria-label="Screen frame" tabIndex={0}>

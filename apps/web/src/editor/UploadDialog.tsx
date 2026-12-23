@@ -164,7 +164,7 @@ export function UploadDialog({ id: dialogId, onClose }: { id?: string; onClose: 
           value={pasteText}
           onChange={(event) => setPasteText(event.target.value)}
         />
-        <Button type="submit" variant="outline" size="sm">
+        <Button type="submit" size="sm">
           Add pasted file
         </Button>
       </form>

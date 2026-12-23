@@ -3,6 +3,8 @@
   flex-direction: column;
   height: 100vh;
   font-size: 0.8125rem;
+  /* Whole pixels: 1.5 lines of 13 px would put the preview frame on a half pixel. */
+  line-height: 1.25rem;
 }
 /* One row: the status text gives way first. A notice, when there is one, goes under it. */
 .editor-header {
@@ -28,7 +30,7 @@
   display: grid;
   gap: 1rem;
   max-width: 36rem;
-  padding: 1px; /* room for a focus ring, which the panel would cut off */
+  padding: 3px; /* room for a focus ring, which the panel would cut off */
 }
 .settings-field,
 .settings-group {
@@ -152,11 +154,18 @@
   align-items: center;
   gap: 0.375rem;
 }
-.canvas-problem {
-  color: var(--destructive-foreground);
-}
+/* A drop that was refused: the message has the column's width, less a margin. */
 .canvas > .canvas-problem {
-  padding: 0.5rem 0.75rem 0;
+  flex-shrink: 0;
+  width: auto;
+  margin: 0.5rem 0.75rem 0;
+}
+.preview-problems {
+  margin-bottom: 1rem;
+}
+.preview-problems ul {
+  padding-left: 1.25rem;
+  list-style: disc;
 }
 /* Only the frame scrolls, so the toolbar spans the column. The gutter is kept free: a scrollbar
    that came and went would change the width that the frame is scaled to fit. */
@@ -278,9 +287,6 @@
   color: var(--warning-foreground);
   font-size: 0.75rem;
 }
-.library-error {
-  color: var(--destructive-foreground);
-}
 .screens h2 {
   font-weight: 600;
 }
@@ -300,7 +306,7 @@
   gap: 0.25rem;
   align-items: center;
   margin-bottom: 0.25rem;
-  padding: 1px; /* room for a focus ring, which the list would cut off */
+  padding: 3px; /* room for a focus ring, which the list would cut off */
 }
 .screens-row > span {
   overflow-wrap: anywhere;
@@ -309,8 +315,7 @@
   display: flex;
 }
 .screens-problem {
-  margin: 0.25rem 0;
-  color: var(--destructive-foreground);
+  margin: 0.5rem 0;
 }
 .screens-note {
   color: var(--muted-foreground);
@@ -393,8 +398,7 @@
   font-size: 0.75rem;
 }
 .layers-problem {
-  margin: 0.25rem 0;
-  color: var(--destructive-foreground);
+  margin: 0.5rem 0;
 }
 .layers-row {
   padding-block: 0.125rem;

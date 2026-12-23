@@ -10,6 +10,7 @@ import {
 import type { ComponentSpec, GroupNode, NodeId } from '@screen-compiler/shared';
 import type { ActionResult, EditorState } from '../project/store.ts';
 import type { Placement } from '../project/treeOps.ts';
+import { Alert } from '../ui/alert.tsx';
 import { Button } from '../ui/button.tsx';
 import { Empty, EmptyDescription, EmptyTitle } from '../ui/empty.tsx';
 import { NativeSelect } from '../ui/fields.tsx';
@@ -238,9 +239,9 @@ export function Layers() {
         removes. Escape goes back to the buttons above.
       </p>
       {message ? (
-        <p role="alert" className="layers-problem">
+        <Alert variant="error" className="layers-problem">
           {message}
-        </p>
+        </Alert>
       ) : null}
       {root ? (
         <div

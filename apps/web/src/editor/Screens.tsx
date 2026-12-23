@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { screenComponentName, type Screen, type ScreenId } from '@screen-compiler/shared';
+import { Alert } from '../ui/alert.tsx';
 import { Button } from '../ui/button.tsx';
 import { Input } from '../ui/fields.tsx';
 import { useEditorState, useEditorStore } from './EditorContext.tsx';
@@ -54,9 +55,9 @@ export function Screens() {
         </Button>
       </div>
       {problem ? (
-        <p role="alert" className="screens-problem">
+        <Alert variant="error" className="screens-problem">
           {problem}
-        </p>
+        </Alert>
       ) : null}
       <ul className="screens-list">
         {screens.map((screen) => {

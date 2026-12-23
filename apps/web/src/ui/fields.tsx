@@ -11,7 +11,7 @@ const FOCUS_RING =
 
 /** The box round a text control: it shows the focus and the error of the control inside it. */
 const TEXT_BOX =
-  'relative w-full rounded-lg border border-input bg-background text-[0.8125rem] shadow-xs/5 transition-shadow has-focus-visible:border-ring has-focus-visible:ring-1 has-focus-visible:ring-ring has-aria-invalid:border-destructive has-focus-visible:has-aria-invalid:ring-destructive has-disabled:opacity-64 has-[:disabled,:focus-visible,[aria-invalid]]:shadow-none';
+  'relative w-full rounded-lg border border-input bg-background text-[0.8125rem] shadow-xs/5 transition-shadow not-has-[:disabled,:focus-visible,[aria-invalid]]:hover:border-foreground has-focus-visible:border-ring has-focus-visible:ring-1 has-focus-visible:ring-ring has-aria-invalid:border-destructive has-focus-visible:has-aria-invalid:ring-destructive has-disabled:opacity-64 has-[:disabled,:focus-visible,[aria-invalid]]:shadow-none';
 const TEXT_CONTROL =
   'w-full min-w-0 rounded-[inherit] bg-transparent px-[calc(--spacing(2.5)-1px)] text-foreground outline-none placeholder:text-muted-foreground placeholder-shown:text-ellipsis';
 
@@ -56,7 +56,7 @@ export function Checkbox({
   return (
     <CheckboxPrimitive.Root
       className={cn(
-        'relative inline-flex size-4 shrink-0 items-center justify-center rounded-[.25rem] border border-input bg-background shadow-xs/5 transition-shadow aria-invalid:border-destructive data-disabled:cursor-not-allowed data-disabled:opacity-64 [[data-disabled],[data-checked],[aria-invalid]]:shadow-none',
+        'relative inline-flex size-4 shrink-0 items-center justify-center rounded-[.25rem] border border-input bg-background shadow-xs/5 transition-shadow not-aria-invalid:not-data-disabled:hover:border-foreground not-data-disabled:active:bg-accent aria-invalid:border-destructive data-disabled:cursor-not-allowed data-disabled:opacity-64 [[data-disabled],[data-checked],[aria-invalid]]:shadow-none',
         FOCUS_RING,
         className,
       )}
@@ -92,7 +92,7 @@ export function NativeSelect({
   return (
     <select
       className={cn(
-        'h-7 w-full min-w-0 rounded-lg border border-input bg-background px-2 text-[0.8125rem] text-foreground shadow-xs/5 transition-shadow aria-invalid:border-destructive disabled:opacity-64 disabled:shadow-none',
+        'h-7 w-full min-w-0 rounded-lg border border-input bg-background px-2 text-[0.8125rem] text-foreground shadow-xs/5 transition-shadow not-aria-invalid:enabled:hover:border-foreground enabled:active:bg-accent aria-invalid:border-destructive disabled:opacity-64 disabled:shadow-none',
         FOCUS_RING,
         className,
       )}
@@ -108,7 +108,7 @@ export function Radio({ className, ...props }: NativeInputProps): React.ReactEle
   return (
     <input
       className={cn(
-        'size-4 shrink-0 appearance-none rounded-full border border-input bg-background shadow-xs/5 checked:border-[5px] checked:border-primary disabled:opacity-64',
+        'size-4 shrink-0 appearance-none rounded-full border border-input bg-background shadow-xs/5 enabled:hover:border-foreground enabled:active:bg-accent checked:border-[5px] checked:border-primary disabled:opacity-64',
         FOCUS_RING,
         className,
       )}
@@ -129,6 +129,8 @@ export function Range({ className, ...props }: NativeInputProps): React.ReactEle
         '[&::-moz-range-track]:h-1 [&::-moz-range-track]:rounded-full [&::-moz-range-track]:bg-input',
         '[&::-webkit-slider-thumb]:-mt-1.5 [&::-webkit-slider-thumb]:size-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border [&::-webkit-slider-thumb]:border-solid [&::-webkit-slider-thumb]:border-input [&::-webkit-slider-thumb]:bg-background',
         '[&::-moz-range-thumb]:size-4 [&::-moz-range-thumb]:box-border [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border [&::-moz-range-thumb]:border-solid [&::-moz-range-thumb]:border-input [&::-moz-range-thumb]:bg-background',
+        'enabled:hover:[&::-webkit-slider-thumb]:border-foreground enabled:active:[&::-webkit-slider-thumb]:bg-input',
+        'enabled:hover:[&::-moz-range-thumb]:border-foreground enabled:active:[&::-moz-range-thumb]:bg-input',
         FOCUS_RING,
         className,
       )}

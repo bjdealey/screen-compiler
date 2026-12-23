@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { AppPath, ProjectFile } from '@screen-compiler/shared';
+import { Alert } from '../ui/alert.tsx';
 import { Button } from '../ui/button.tsx';
 import { Empty, EmptyDescription, EmptyTitle } from '../ui/empty.tsx';
 import { Input } from '../ui/fields.tsx';
@@ -77,9 +78,9 @@ function FileRow({ path }: { path: AppPath }) {
             Cancel
           </Button>
           {error ? (
-            <p role="alert" className="library-error">
+            <Alert variant="error" className="library-error">
               {error}
-            </p>
+            </Alert>
           ) : null}
         </form>
       </li>
@@ -106,9 +107,9 @@ function FileRow({ path }: { path: AppPath }) {
             Cancel
           </Button>
           {error ? (
-            <p role="alert" className="library-error">
+            <Alert variant="error" className="library-error">
               {error}
-            </p>
+            </Alert>
           ) : null}
         </div>
       </li>

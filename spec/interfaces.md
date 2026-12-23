@@ -188,6 +188,7 @@ export interface CompiledModule {
 export type ResolvedImport =
   | { kind: 'react'; module: 'react' | 'react/jsx-runtime' | 'react-dom' }
   | { kind: 'file'; path: AppPath } // a source, css or asset file
+  | { kind: 'package'; name: PreviewPackage } // one of PREVIEW_PACKAGES: the preview has it
   | { kind: 'external' }; // anything else
 
 export interface CompiledStyle {
@@ -447,7 +448,12 @@ component may not accept a `style` prop.
 3. A specifier starting with an alias prefix has the prefix replaced by its target.
 4. A specifier that resolved to a path looks for that exact path first. Then it tries the
    path with `.tsx`, `.ts`, `.css` added, then `/index.tsx` and `/index.ts`.
-5. Anything not found is `external`.
+5. A specifier that is exactly one of `PREVIEW_PACKAGES` is `package`.
+6. Anything not found is `external`.
+
+`PREVIEW_PACKAGES` is a constant list of specifiers in `packages/shared`, and `PreviewPackage` is
+their union type (SPEC-coss-preview.md). A `package` import is never in `unresolvedImports`. In the
+export's type check it's declared as `any`, like every other outside package.
 
 ## 5. Editor ↔ preview frame (`messages.ts`)
 
@@ -533,6 +539,11 @@ How the frame and the editor work together:
     are never evaluated.
   - `require` looks the specifier up in its module's `imports`:
     - React specifiers give the preview's own React.
+    - A `package` specifier gives the preview's own copy, marked as an ES module so that default
+      imports work. The frame fetches every package named in the `load` message's modules before it
+      evaluates any of them. A `render` that arrives meanwhile waits, and only the latest is kept.
+    - A package that couldn't be fetched throws when required. It's also reported once with
+      `loadError`, whose `path` is the package's specifier (as `tailwindcss` is today).
     - A source file gives that module's exports.
     - A css file gives its `classMap`, or `{}` for plain CSS.
     - An asset gives its data URL.

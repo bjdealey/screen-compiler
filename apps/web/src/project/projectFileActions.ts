@@ -8,6 +8,7 @@ import {
   serializeProject,
   type Project,
 } from '@screen-compiler/shared';
+import { reportError } from '../sentry.ts';
 import type { Persistence } from './persistence.ts';
 import { projectFileName } from './storage.ts';
 
@@ -82,7 +83,8 @@ export async function openProjectFile(file: Blob): Promise<OpenResult> {
   let text: string;
   try {
     text = await file.text();
-  } catch {
+  } catch (error) {
+    reportError('A chosen project file could not be read.', error);
     return { ok: false, messages: ['This file could not be read.'] };
   }
   return openProjectText(text);

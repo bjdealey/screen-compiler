@@ -10,6 +10,7 @@ import {
   type ProjectFile,
   type SkipReason,
 } from '@screen-compiler/shared';
+import { reportError } from '../sentry.ts';
 
 /** One file the owner chose, read lazily so a refused upload never loads what it won't use. */
 export interface UploadInput {
@@ -170,7 +171,8 @@ export async function prepareUpload(
     let bytes: Uint8Array;
     try {
       bytes = await input.readBytes();
-    } catch {
+    } catch (error) {
+      reportError('A file chosen for upload could not be read.', error);
       refused.push(`${path} couldn't be read.`);
       continue;
     }

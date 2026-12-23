@@ -9,6 +9,7 @@ import {
   type Project,
 } from '@screen-compiler/shared';
 import { buildAnalyzeRequest, type AnalyzeInput } from '../api/client.ts';
+import { reportError } from '../sentry.ts';
 
 export const DB_NAME = 'screen-compiler';
 export const DB_VERSION = 1;
@@ -99,9 +100,14 @@ function recordText(record: unknown): string {
   if (typeof record === 'string') return record;
   try {
     return JSON.stringify(record, null, 2) ?? String(record);
-  } catch {
+  } catch (error) {
+    reportError('The unreadable saved project could not be turned into text.', error);
     return String(record);
   }
+}
+
+function reportPersistError(error: unknown): void {
+  reportError('The browser failed when asked to keep the stored data.', error);
 }
 
 export function createProjectStorage(options: ProjectStorageOptions): ProjectStorage {
@@ -150,10 +156,12 @@ export function createProjectStorage(options: ProjectStorageOptions): ProjectSto
         (typeof navigator !== 'undefined' && navigator.storage?.persist
           ? () => navigator.storage.persist()
           : undefined);
-      // Whether the browser agrees changes nothing here, so a refusal or an error is ignored.
-      persist?.()?.catch(() => undefined);
-    } catch {
+      // Whether the browser agrees changes nothing here: a refusal is ignored, and an error is
+      // only reported.
+      persist?.()?.catch(reportPersistError);
+    } catch (error) {
       // A browser that throws synchronously is treated like one that says no.
+      reportPersistError(error);
     }
   };
 
@@ -178,7 +186,11 @@ export function createProjectStorage(options: ProjectStorageOptions): ProjectSto
         await store.set(PROJECT_KEY, serializeProject(project));
         setWarning(null);
         return true;
-      } catch {
+      } catch (error) {
+        // Reported once until a save works, not for every change that follows.
+        if (warning !== SAVE_FAILED_MESSAGE) {
+          reportError('The project could not be saved in this browser.', error);
+        }
         // Kept, and written along with the next change (or by flush).
         pending ??= project;
         setWarning(SAVE_FAILED_MESSAGE);
@@ -217,6 +229,7 @@ export function createProjectStorage(options: ProjectStorageOptions): ProjectSto
       try {
         record = await store.get(PROJECT_KEY);
       } catch (error) {
+        reportError('The saved project could not be read from storage.', error);
         setWarning(UNAVAILABLE_MESSAGE);
         return { status: 'unavailable', message: errorText(error) };
       }
@@ -298,7 +311,8 @@ export function createMetaStorage(store: KeyValueStore): MetaStorage {
         if (typeof record !== 'object' || record === null) return null;
         const at = (record as { lastDownloadedAt?: unknown }).lastDownloadedAt;
         return typeof at === 'string' && !Number.isNaN(Date.parse(at)) ? at : null;
-      } catch {
+      } catch (error) {
+        reportError('The last-downloaded time could not be read.', error);
         return null;
       }
     },
@@ -306,7 +320,8 @@ export function createMetaStorage(store: KeyValueStore): MetaStorage {
       try {
         await store.set(META_KEY, { lastDownloadedAt: at });
         return true;
-      } catch {
+      } catch (error) {
+        reportError('The last-downloaded time could not be saved.', error);
         return false;
       }
     },
@@ -354,14 +369,16 @@ export function createAnalysisCache(store: KeyValueStore): AnalysisCache {
         if (savedKey !== key) return null;
         const parsed = analyzeResponseSchema.safeParse(response);
         return parsed.success ? parsed.data : null;
-      } catch {
+      } catch (error) {
+        reportError('The cached analysis could not be read.', error);
         return null;
       }
     },
     async write(key, response) {
       try {
         await store.set(ANALYSIS_KEY, { key, response });
-      } catch {
+      } catch (error) {
+        reportError('The analysis could not be cached.', error);
         // Nothing to do: the next analysis comes from the API.
       }
     },

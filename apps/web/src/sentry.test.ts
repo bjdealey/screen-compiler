@@ -1,6 +1,13 @@
 import * as Sentry from '@sentry/react';
 import { afterEach, describe, expect, test } from 'vitest';
-import { NO_DATA_COLLECTION, dropInputBreadcrumbs, scrubEvent, sentryOptions } from './sentry.ts';
+import {
+  NO_DATA_COLLECTION,
+  dropInputBreadcrumbs,
+  reportError,
+  scrubEvent,
+  sentryOptions,
+} from './sentry.ts';
+import { captureSentry } from './sentryFakes.ts';
 
 type Integration = Extract<NonNullable<Sentry.BrowserOptions['integrations']>, unknown[]>[number];
 
@@ -35,6 +42,16 @@ describe('the editor’s Sentry settings', () => {
     const click = { category: 'ui.click', message: 'button' };
     expect(dropInputBreadcrumbs(click)).toBe(click);
     expect(sentryOptions('d', 'r', 'e').beforeBreadcrumb).toBe(dropInputBreadcrumbs);
+  });
+
+  test('take element attributes, which can name uploaded files, out of click breadcrumbs', () => {
+    const click = {
+      category: 'ui.click',
+      message: `li > button[aria-label="Delete src/${MARKER}.tsx"]`,
+    };
+    expect(dropInputBreadcrumbs(click)).toEqual({ category: 'ui.click', message: '(element)' });
+    const fetched = { category: 'fetch', message: 'a="b"' };
+    expect(dropInputBreadcrumbs(fetched)).toBe(fetched);
   });
 
   test('beforeSend deletes request data and keeps the rest of the event', () => {
@@ -86,5 +103,50 @@ describe('with the real SDK', () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]).toContain('boom');
     expect(sent[0]).not.toContain(MARKER);
+  });
+});
+
+describe('reportError', () => {
+  afterEach(async () => {
+    await Sentry.close();
+  });
+
+  /** The frames the SDK read from the one error sent. */
+  async function sentBy(cause: unknown) {
+    const sentry = captureSentry();
+    reportError('A fixed message.', cause);
+    expect(await sentry.reports()).toEqual(['A fixed message.']);
+    expect(sentry.wire()).not.toContain(MARKER);
+    return sentry.wire();
+  }
+
+  test('sends the cause’s stack frames and name, but not its message', async () => {
+    const cause = new TypeError(`line one ${MARKER}\n    at ${MARKER} (file.js:1:2)`);
+    cause.stack = `TypeError: ${cause.message}\n    at readIt (https://example.test/a.js:3:14)`;
+    const wire = await sentBy(cause);
+    expect(wire).toContain('"type":"TypeError"');
+    expect(wire).toContain('"function":"readIt"');
+    expect(wire).toContain('"lineno":3');
+  });
+
+  test('reads the stacks Firefox and Safari write', async () => {
+    const cause = new Error(MARKER);
+    cause.stack = `readIt@https://example.test/a.js:3:14\n@https://example.test/a.js:9:1`;
+    expect(await sentBy(cause)).toContain('"function":"readIt"');
+  });
+
+  test('leaves out a header that no longer matches the cause’s message', async () => {
+    const cause = new Error('before');
+    cause.stack = `Error: ${MARKER}@example.test:1:2\n    at readIt (https://example.test/a.js:3:14)`;
+    cause.message = 'after';
+    expect(await sentBy(cause)).toContain('"function":"readIt"');
+  });
+
+  test.each([
+    ['a thrown string', MARKER],
+    ['nothing', undefined],
+    ['a name that isn’t an error’s', Object.assign(new Error('x'), { name: MARKER })],
+  ])('sends the fixed message alone for %s', async (_what, cause) => {
+    expect(await sentBy(cause)).toContain('"type":"Error"');
   });
 });

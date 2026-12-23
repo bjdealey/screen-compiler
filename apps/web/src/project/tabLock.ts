@@ -1,3 +1,5 @@
+import { reportError } from '../sentry.ts';
+
 /** The Web Lock the editor holds while it is open: only the tab that has it edits. */
 export const PROJECT_LOCK_NAME = 'screen-compiler-project';
 
@@ -94,8 +96,9 @@ export function holdEditingLock(locks: LockManagerLike | undefined = browserLock
         setState({ mode: 'read-only', reason: READ_ONLY_REASON });
         await locks.request(PROJECT_LOCK_NAME, { signal: abort.signal }, edit);
       });
-    } catch {
+    } catch (error) {
       if (abort.signal.aborted) return; // released while waiting
+      reportError('The browser refused the editing lock.', error);
       // The browser refused the lock (for example in an insecure context): don't lock the
       // owner out of their own project.
       await edit();

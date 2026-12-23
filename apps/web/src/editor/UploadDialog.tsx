@@ -16,6 +16,7 @@ import {
   SKIP_MESSAGES,
   type SkippedFile,
 } from '../project/uploads.ts';
+import { reportError } from '../sentry.ts';
 import { useEditorState, useEditorStore } from './EditorContext.tsx';
 
 interface Outcome {
@@ -85,6 +86,7 @@ export function UploadDialog({ id: dialogId, onClose }: { id?: string; onClose: 
       });
     } catch (error) {
       // prepareUpload names the files it can't read; anything else is not a read failure.
+      reportError('An upload failed unexpectedly.', error);
       const detail = error instanceof Error ? ` (${error.message})` : '';
       setOutcome({
         added: [],

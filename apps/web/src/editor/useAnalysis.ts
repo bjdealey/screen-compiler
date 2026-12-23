@@ -6,6 +6,7 @@ import type { Persistence } from '../project/persistence.ts';
 import type { EditorStore } from '../project/store.ts';
 import type { DroppedProp } from '../project/reconcile.ts';
 import { analysisKey } from '../project/storage.ts';
+import { reportError } from '../sentry.ts';
 
 export interface AnalysisStatus {
   /** The API has a newer contract: the owner must reload. Lasts until the page reloads. */
@@ -33,7 +34,8 @@ function withCache(
     let key: string;
     try {
       key = await analysisKey(release, input);
-    } catch {
+    } catch (error) {
+      reportError('The analysis cache key could not be made.', error);
       return run(input);
     }
     const cached = await analysisCache.read(key);
@@ -88,6 +90,7 @@ export function useAnalysis(
         }
       },
       onError(error) {
+        reportError('The analysis failed unexpectedly.', error);
         if (!live) return;
         const message = error instanceof Error ? error.message : 'The analysis failed.';
         setStatus((s) => ({ ...s, error: message }));

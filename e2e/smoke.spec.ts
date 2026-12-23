@@ -26,3 +26,22 @@ test('the editor analyzes a small file with the live service @smoke', async ({ p
     page.getByRole('list', { name: 'Props of SmokeCheck' }).getByRole('listitem'),
   ).toHaveText('label (required): string', { timeout: 30_000 });
 });
+
+// The editor's policy has no 'unsafe-eval'. An eval that is tried and caught still raises the
+// event (and Firefox logs it as a console error), so nothing may try one.
+test('loading the editor raises no security policy violation', async ({ page }) => {
+  await page.addInitScript(() => {
+    const seen: string[] = [];
+    Object.assign(window, { cspViolations: seen });
+    document.addEventListener('securitypolicyviolation', (event) => {
+      seen.push(`${event.violatedDirective} ${event.blockedURI} in ${event.sourceFile}`);
+    });
+  });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+
+  const violations = await page.evaluate(
+    () => (window as unknown as { cspViolations: string[] }).cspViolations,
+  );
+  expect(violations).toEqual([]);
+});

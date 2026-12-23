@@ -1,3 +1,4 @@
+import './zodConfig.ts';
 import { z } from 'zod';
 import { LIMITS } from './limits.ts';
 import { propValueSchema, type PropValue } from './props.ts';

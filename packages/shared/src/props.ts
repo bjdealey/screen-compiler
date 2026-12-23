@@ -1,3 +1,4 @@
+import './zodConfig.ts';
 import { createElement, Fragment } from 'react';
 import { z } from 'zod';
 import type { ComponentSpec } from './api.ts';

@@ -1,7 +1,9 @@
 // TEMPORARY (#104): prints where the server's memory goes on CI's Linux. Removed before review.
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { cpus } from 'node:os';
+import { cpus, tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CONTRACT_HEADER, CONTRACT_VERSION, type AnalyzeRequest } from '@screen-compiler/shared';
 import { test } from 'vitest';
@@ -52,10 +54,10 @@ const freePort = () =>
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const mb = (bytes: number) => Math.round(bytes / 1048576);
 
-async function measure(name: string, env: Record<string, string>, flags: string[]) {
+async function measure(name: string, env: Record<string, string>, flags: string[], node: string) {
   const port = await freePort();
   const url = `http://127.0.0.1:${port}`;
-  const child = spawn(process.execPath, [...flags, '--import', REPORT, 'apps/api/src/index.ts'], {
+  const child = spawn(node, [...flags, '--import', REPORT, 'apps/api/src/index.ts'], {
     cwd: root,
     env: { ...process.env, ...env, PORT: String(port), SENTRY_DSN: '' },
     stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
@@ -113,19 +115,84 @@ async function measure(name: string, env: Record<string, string>, flags: string[
   }
 }
 
+// Workers alone, without the server: what each stage costs, under the old and the new limits.
+const PROBE = `
+import { pathToFileURL } from 'node:url';
+import { Worker } from 'node:worker_threads';
+import { readFileSync } from 'node:fs';
+const [root, name, limits, bodyFile] = process.argv.slice(2);
+const url = (p) => pathToFileURL(root + '/' + p).href;
+const rss = () => Math.round(process.memoryUsage.rss() / 1048576);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const out = ['bare ' + rss()];
+await import(url('apps/api/src/app.ts')); out.push('app ' + rss());
+const spawn = () => new Promise((resolve) => {
+  const w = new Worker(new URL(url('apps/api/src/jobs/worker.ts')), { workerData: { handlers: url('apps/api/src/jobs/handlers.ts') }, resourceLimits: JSON.parse(limits) });
+  w.once('message', () => resolve(w)); w.on('error', () => {});
+});
+const a = await spawn(); await sleep(500); out.push('idle1 ' + rss());
+const b = await spawn(); await sleep(500); out.push('idle2 ' + rss());
+const text = readFileSync(bodyFile, 'utf8');
+await Promise.all([a, b].map((w) => new Promise((r) => { w.once('message', r); w.once('exit', r); w.postMessage({ id: 1, kind: 'analyze', payload: JSON.parse(text) }); })));
+out.push('peak ' + Math.round(process.resourceUsage().maxRSS / 1024));
+await Promise.all([a, b].map((w) => w.threadId === -1 ? 0 : w.terminate())); await sleep(1000); out.push('gone ' + rss());
+process.stdout.write('DIAG probe ' + name + ' ' + process.version + ': ' + out.join(' | ') + '\\n');
+process.exit(0);
+`;
+
 test('diagnostic', async () => {
-  await measure('base', {}, []);
-  await measure('arena2', { MALLOC_ARENA_MAX: '2' }, []);
-  await measure('arena1', { MALLOC_ARENA_MAX: '1' }, []);
-  await measure('optsize', {}, ['--optimize-for-size']);
-  await measure(
-    'trim',
+  const directory = mkdtempSync(join(tmpdir(), 'diag-'));
+  execFileSync(
+    'npm',
+    ['install', '--no-save', '--no-audit', '--no-fund', '--prefix', directory, 'node@26'],
     {
-      MALLOC_ARENA_MAX: '2',
-      MALLOC_TRIM_THRESHOLD_: '131072',
-      MALLOC_MMAP_THRESHOLD_: '131072',
+      stdio: 'ignore',
     },
-    [],
   );
-  await measure('semi1', {}, ['--max-semi-space-size=1']);
-}, 400_000);
+  const node26 = join(directory, 'node_modules/node/bin/node');
+  const probe = join(directory, 'probe.mjs');
+  writeFileSync(probe, PROBE);
+  const bodyFile = join(directory, 'body.json');
+  writeFileSync(bodyFile, body('warn', 16_200));
+
+  const trim = {
+    MALLOC_ARENA_MAX: '2',
+    MALLOC_TRIM_THRESHOLD_: '131072',
+    MALLOC_MMAP_THRESHOLD_: '131072',
+  };
+  const pool = ['--no-memory-pool', '--no-memory-pool-share-memory-on-teardown'];
+  const limits = {
+    old: '{"maxOldGenerationSizeMb":160}',
+    new: '{"maxOldGenerationSizeMb":160,"maxYoungGenerationSizeMb":16,"codeRangeSizeMb":64}',
+  };
+  for (const [node, version] of [
+    [process.execPath, '22'],
+    [node26, '26'],
+  ] as const) {
+    for (const [name, value] of Object.entries(limits)) {
+      for (const [envName, env] of [
+        ['', {}],
+        ['+trim', trim],
+      ] as const) {
+        const out = execFileSync(node, [probe, root, `${name}${envName}`, value, bodyFile], {
+          env: { ...process.env, ...env },
+          encoding: 'utf8',
+        });
+        process.stderr.write(
+          out
+            .split('\n')
+            .filter((l) => l.startsWith('DIAG'))
+            .join('\n') + '\n',
+        );
+      }
+    }
+    await measure(`server${version}-base`, {}, [], node);
+    await measure(`server${version}-trim`, trim, [], node);
+    if (version === '26') {
+      await measure('server26-pool', {}, pool, node);
+      await measure('server26-trim-pool', trim, pool, node);
+      await measure('server26-trim-pool-optsize', trim, [...pool, '--optimize-for-size'], node);
+    }
+    await measure(`server${version}-trim-optsize`, trim, ['--optimize-for-size'], node);
+  }
+}, 500_000);

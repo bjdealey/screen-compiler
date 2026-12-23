@@ -11,6 +11,10 @@ export const LIMITS = {
   maxDepth: 64,
   workLimitMs: 10_000,
   workerHeapMb: 160,
+  // The rest of a worker's heap. Unbounded, Node gives each one a 96 MB young generation, and two
+  // at-the-limits jobs take the server past the 512 MB it has to stay under.
+  workerYoungHeapMb: 16,
+  workerCodeRangeMb: 64, // compiled code; TypeScript's needs well under this
   requestsPerMinute: 60,
   maxRunningJobs: 2,
   maxQueuedJobs: 8,

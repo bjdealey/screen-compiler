@@ -14,6 +14,10 @@ export interface PoolOptions {
   timeoutMs?: number;
   /** Each worker's old-generation heap cap. */
   heapMb?: number;
+  /** Each worker's young-generation heap cap. */
+  youngHeapMb?: number;
+  /** The memory each worker's compiled code may take. */
+  codeRangeMb?: number;
   /**
    * A worker that has not said it is ready this long after it was spawned (its handlers module
    * never finishes loading) is stopped and counts as a startup failure.
@@ -99,8 +103,9 @@ function workLimit(reason: WorkLimitReason): ApiFailure {
  *
  * The pool keeps `size` workers started ahead of any job, so a request doesn't pay for loading
  * the handlers. Each worker runs one job and is then stopped, so no state survives from one
- * client's job to the next, and a replacement starts at once (an idle one, waiting for the next
- * job). A worker that dies or hangs before it is ready, or dies without a job, is a broken
+ * client's job to the next, and a replacement starts (an idle one, waiting for the next job) as
+ * soon as the stopped thread has exited. Until then the thread still holds its heap, so it counts
+ * as one of the `size`: there are never more compilers in memory than that. A worker that dies or hangs before it is ready, or dies without a job, is a broken
  * server, not a client's job being too big: its job fails with a plain Error (a 500), the
  * waiting jobs fail when no worker is left, and no worker is started again until a backoff has
  * passed. When it has, the missing workers start without waiting for a job to ask.
@@ -127,6 +132,8 @@ export class WorkerPool {
       maxQueued: options.maxQueued ?? LIMITS.maxQueuedJobs,
       timeoutMs: options.timeoutMs ?? LIMITS.workLimitMs,
       heapMb: options.heapMb ?? LIMITS.workerHeapMb,
+      youngHeapMb: options.youngHeapMb ?? LIMITS.workerYoungHeapMb,
+      codeRangeMb: options.codeRangeMb ?? LIMITS.workerCodeRangeMb,
       startupTimeoutMs: options.startupTimeoutMs ?? 10_000,
       startupBackoffMs: options.startupBackoffMs ?? 1_000,
       maxBackoffMs: options.maxBackoffMs ?? 30_000,
@@ -142,15 +149,15 @@ export class WorkerPool {
     return { running, queued: this.queue.length };
   }
 
-  /** Workers alive now, ready or still starting. Never more than `size`. */
+  /** Threads that exist now: ready, starting or still exiting. Never more than `size`. */
   get workers(): number {
     return this.slots.size;
   }
 
-  /** True once every one of the `size` workers has loaded its handlers (for /healthz). */
+  /** True while all `size` workers have loaded their handlers and can take a job (for /healthz). */
   get warm(): boolean {
     if (this.closed || this.slots.size < this.limits.size) return false;
-    for (const slot of this.slots) if (!slot.ready) return false;
+    for (const slot of this.slots) if (slot.dead || !slot.ready) return false;
     return true;
   }
 
@@ -225,7 +232,11 @@ export class WorkerPool {
   private spawn(): Slot {
     const worker = new Worker(WORKER_FILE, {
       workerData: { handlers: this.handlers },
-      resourceLimits: { maxOldGenerationSizeMb: this.limits.heapMb },
+      resourceLimits: {
+        maxOldGenerationSizeMb: this.limits.heapMb,
+        maxYoungGenerationSizeMb: this.limits.youngHeapMb,
+        codeRangeSizeMb: this.limits.codeRangeMb,
+      },
     });
     this.spawned += 1;
     const slot: Slot = { worker, ready: false, dead: false };
@@ -233,7 +244,13 @@ export class WorkerPool {
     worker.on('error', (error: Error & { code?: string }) => {
       this.lose(slot, error.code === 'ERR_WORKER_OUT_OF_MEMORY' ? 'memory' : 'crash');
     });
-    worker.on('exit', () => this.lose(slot, 'crash'));
+    worker.on('exit', () => {
+      // Does nothing for a worker the pool stopped itself.
+      this.lose(slot, 'crash');
+      // Its memory is free now, so its place is too.
+      this.slots.delete(slot);
+      this.pump();
+    });
     // An idle worker never keeps the server alive. This has to follow the listeners: adding the
     // 'message' one refs the worker's port again.
     worker.unref();
@@ -291,17 +308,20 @@ export class WorkerPool {
     this.pump();
   }
 
-  /** Stops a worker that has done its job, so the next job starts with nothing left over. */
+  /**
+   * Stops a worker that has done its job, so the next job starts with nothing left over. It keeps
+   * its place until it has exited (see `spawn`).
+   */
   private retire(slot: Slot): void {
     slot.dead = true;
     clearTimeout(slot.startupTimer);
-    this.slots.delete(slot);
+    // This also refs the worker, so the process waits for the exit that lets a waiting job start.
     void slot.worker.terminate();
   }
 
   /**
-   * The worker hit a limit, died or never got ready: fail its job and drop it. A replacement
-   * starts at once, unless the worker had not done any work (see `noteStartupFailure`).
+   * The worker hit a limit, died or never got ready: fail its job and stop it. A replacement
+   * starts once it has exited, unless it had not done any work (see `noteStartupFailure`).
    */
   private lose(slot: Slot, reason: WorkLimitReason): void {
     if (slot.dead) return;

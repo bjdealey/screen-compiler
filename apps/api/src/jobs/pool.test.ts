@@ -64,6 +64,14 @@ describe('running jobs', () => {
     expect(info.maxOldGenerationSizeMb).toBe(160);
   });
 
+  // Node's own young generation default (96 MB here) is most of what a worker can grow by beyond
+  // the old-generation cap.
+  test('workers start with a bounded young generation and code range', async () => {
+    const pool = makePool({ size: 1 });
+    const info = await pool.run('a', 'info', null);
+    expect(info).toMatchObject({ maxYoungGenerationSizeMb: 16, codeRangeSizeMb: 64 });
+  });
+
   test('a job that throws rejects, and nothing it threw reaches the error', async () => {
     const pool = makePool({ size: 1 });
     const error = await pool.run('a', 'throwsInput', 'export const secret = 1').then(
@@ -207,6 +215,8 @@ describe('work limits', () => {
       maxQueued: 8,
       timeoutMs: 10_000,
       heapMb: 160,
+      youngHeapMb: 16,
+      codeRangeMb: 64,
     });
   });
 
@@ -448,7 +458,8 @@ describe('workers kept ready', () => {
     const pool = makePool({ size: 1 });
     await expect.poll(() => pool.warm).toBe(true);
     await pool.run('a', 'echo', 1);
-    expect(pool.spawned).toBe(2);
+    // It starts as soon as the used worker has exited.
+    await expect.poll(() => pool.spawned).toBe(2);
     await expect.poll(() => pool.warm).toBe(true);
     await sleep(200);
     expect(pool.spawned).toBe(2);
@@ -479,7 +490,7 @@ describe('a worker that never gets ready', () => {
     );
     expect(error).toBeInstanceOf(Error);
     expect(error).not.toBeInstanceOf(ApiFailure);
-    expect(pool.workers).toBe(0);
+    await expect.poll(() => pool.workers).toBe(0);
     expect(pool.load).toEqual({ running: 0, queued: 0 });
     // The client is free again, and the backoff keeps the pool from starting the next at once.
     await expect(pool.run('a', 'echo', null)).rejects.toThrow('failed to start');

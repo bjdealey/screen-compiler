@@ -8,7 +8,7 @@ let remembered: unknown;
 export const handlers: JobHandlers = {
   echo: (payload) => payload,
   /** Which worker ran this, and the limits it started with. */
-  info: () => ({ threadId, maxOldGenerationSizeMb: resourceLimits.maxOldGenerationSizeMb }),
+  info: () => ({ threadId, ...resourceLimits }),
   /** Leaves state behind in a module variable and a global, and reports what it found there. */
   leak: (payload) => {
     const seen = { module: remembered, global: (globalThis as { leaked?: unknown }).leaked };

@@ -8,6 +8,7 @@ import {
   type AnalyzeResponse,
   type Project,
   type ProjectFile,
+  type ProjectSettings,
 } from '@screen-compiler/shared';
 import type { CossRegistry, RegistryResult } from '../coss/registry.ts';
 import { createEditorStore, type EditorStoreOptions } from '../project/store.ts';
@@ -54,20 +55,31 @@ const analysisOf = (specifiers: string[]): AnalyzeResponse => ({
   diagnostics: [],
 });
 
+/** A project with this one isn't offered the theme. */
+const STYLED: ProjectFile = {
+  kind: 'css',
+  path: 'src/app.css',
+  content: '@import "tailwindcss";',
+};
 const ACCORDION = '@/components/ui/accordion';
 
 function setup({
   specifiers = [ACCORDION],
   files = [],
+  styled = true,
+  settings = {},
   options = {},
   load = vi.fn(() => Promise.resolve<RegistryResult>({ ok: true, registry })),
 }: {
   specifiers?: string[];
   files?: ProjectFile[];
+  styled?: boolean;
+  settings?: Partial<ProjectSettings>;
   options?: EditorStoreOptions;
   load?: ReturnType<typeof vi.fn<() => Promise<RegistryResult>>>;
 } = {}) {
-  const store = createEditorStore(project(files), options);
+  const store = createEditorStore(project(styled ? [STYLED, ...files] : files), options);
+  store.updateSettings(settings);
   store.setAnalysis(analysisOf(specifiers));
   render(
     <EditorStoreProvider store={store}>
@@ -110,11 +122,12 @@ describe('adding', () => {
     fireEvent.click(await addButton());
     expect(paths()).toEqual([
       'src/components/Untitled.tsx',
+      'src/app.css',
       'src/components/ui/accordion.tsx',
       'src/lib/utils.ts',
     ]);
     act(() => store.undo());
-    expect(paths()).toEqual(['src/components/Untitled.tsx']);
+    expect(paths()).toEqual(['src/components/Untitled.tsx', 'src/app.css']);
     expect(await addButton()).toBeDefined();
     expect(screen.queryByText(/^Added/)).toBeNull();
   });
@@ -154,11 +167,78 @@ describe('adding', () => {
   });
 
   test('adds nothing when a limit refuses it, and says why', async () => {
-    const { paths } = setup({ options: { limits: { maxNodes: 9, maxDepth: 9, maxTextFiles: 2 } } });
+    const { paths } = setup({ options: { limits: { maxNodes: 9, maxDepth: 9, maxTextFiles: 3 } } });
     fireEvent.click(await addButton());
-    expect(screen.getByRole('alert').textContent).toMatch(/^Nothing was added\..*2/);
-    expect(paths()).toHaveLength(1);
+    expect(screen.getByRole('alert').textContent).toMatch(/^Nothing was added\.[^]*3/);
+    expect(paths()).toHaveLength(2);
     expect(await addButton()).toBeDefined();
+  });
+});
+
+describe('the theme', () => {
+  const theme = { kind: 'css', path: 'src/index.css', content: registry.theme };
+
+  test('is offered with the files, and added with them as one undo step', async () => {
+    const { store, paths } = setup({ styled: false, settings: { globalStyles: ['src/a.css'] } });
+    const box = await screen.findByRole('checkbox', {
+      name: 'Also add coss’s theme (src/index.css)',
+    });
+    expect(box.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(await addButton('Add 3 coss files'));
+    expect(store.getState().project.files).toContainEqual(theme);
+    expect(store.getState().project.settings.globalStyles).toEqual(['src/a.css', 'src/index.css']);
+    expect(screen.getByText('npx shadcn@latest init @coss/style')).toBeDefined();
+    expect(screen.getByText('npx shadcn@latest add @coss/accordion')).toBeDefined();
+    act(() => store.undo());
+    expect(paths()).toEqual(['src/components/Untitled.tsx']);
+    expect(store.getState().project.settings.globalStyles).toEqual(['src/a.css']);
+  });
+
+  test('left out, is offered on its own once the files are there', async () => {
+    const { store, paths } = setup({ styled: false });
+    fireEvent.click(await screen.findByRole('checkbox'));
+    fireEvent.click(await addButton());
+    expect(paths()).not.toContain('src/index.css');
+    expect(screen.queryByText('npx shadcn@latest init @coss/style')).toBeNull();
+
+    fireEvent.click(await addButton('Add coss’s theme'));
+    expect(store.getState().project.files).toContainEqual(theme);
+    expect(screen.getByText('npx shadcn@latest init @coss/style')).toBeDefined();
+    expect(screen.getByText('npx shadcn@latest add @coss/accordion')).toBeDefined();
+  });
+
+  test('is offered to a project with an unchanged coss file, and not for the owner’s own', async () => {
+    setup({
+      styled: false,
+      specifiers: [],
+      files: [source('src/components/ui/button.tsx', 'button')],
+    });
+    expect(await addButton('Add coss’s theme')).toBeDefined();
+    cleanup();
+
+    const { load } = setup({
+      styled: false,
+      specifiers: [],
+      files: [source('src/components/ui/button.tsx', 'my own')],
+    });
+    await act(async () => {});
+    expect(load).toHaveBeenCalled();
+    expect(screen.queryByRole('group')).toBeNull();
+  });
+
+  test('is not offered to a project with a Tailwind stylesheet', async () => {
+    setup();
+    await addButton();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+  });
+
+  test('says where to turn Tailwind on when it is off', async () => {
+    const { store } = setup({ settings: { tailwind: 'off' } });
+    await addButton();
+    const hint = /Set Tailwind to Auto in Settings/;
+    expect(screen.getByText(hint)).toBeDefined();
+    act(() => void store.updateSettings({ tailwind: 'auto' }));
+    expect(screen.queryByText(hint)).toBeNull();
   });
 });
 

@@ -669,6 +669,23 @@ describe('putFiles', () => {
     expect(store.getState().project.files).toEqual([css('a.css', 'new'), css('b.css')]);
   });
 
+  test('adds a global stylesheet to the end of a chosen list, in the same undo step', () => {
+    const store = createEditorStore({ ...project(), files: [css('a.css')] });
+    const chosen = () => store.getState().project.settings.globalStyles;
+    store.putFiles([css('b.css')], { globalStyle: 'b.css' });
+    expect(chosen()).toBe('auto');
+
+    store.updateSettings({ globalStyles: ['a.css'] });
+    store.putFiles([css('c.css')], { globalStyle: 'c.css' });
+    expect(chosen()).toEqual(['a.css', 'c.css']);
+    store.putFiles([css('c.css', 'new')], { globalStyle: 'c.css' });
+    expect(chosen()).toEqual(['a.css', 'c.css']);
+    store.undo();
+    store.undo();
+    expect(chosen()).toEqual(['a.css']);
+    expect(store.getState().project.files.map((f) => f.path)).toEqual(['a.css', 'b.css']);
+  });
+
   test('adds nothing when one file is over a limit, and names it', () => {
     const store = createEditorStore(
       { ...project(), files: [] },

@@ -9,7 +9,7 @@ import {
 import type { CossKey, CossRegistry } from './registry.ts';
 
 /** The alias coss's own files import each other through. */
-const COSS_ALIAS = '@/';
+export const COSS_ALIAS = '@/';
 const COSS_PATH = /(?:^|\/)(components\/ui|lib|hooks)\/([\w-]+)$/;
 
 export interface MissingCoss {

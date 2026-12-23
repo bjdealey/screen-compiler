@@ -247,6 +247,9 @@
   padding-left: 1.25rem;
   list-style: disc;
 }
+.coss-notice .coss-hint {
+  flex-basis: 100%;
+}
 .coss-command {
   display: grid;
   gap: 0.25rem;

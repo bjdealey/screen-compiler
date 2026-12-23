@@ -1,16 +1,24 @@
+import type { ProjectFile } from '@screen-compiler/shared';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { missingAliasImports, missingCossFiles } from '../coss/missing.ts';
 import { loadCossRegistry, type CossKey, type RegistryResult } from '../coss/registry.ts';
+import { hasCossFile, mightNeedTheme, themePath } from '../coss/theme.ts';
 import { Alert } from '../ui/alert.tsx';
 import { Button } from '../ui/button.tsx';
 import { copyText } from './copyText.ts';
 import { useEditorState, useEditorStore } from './EditorContext.tsx';
+import { CheckboxField } from './fields.tsx';
 
 interface Added {
   paths: string[];
   /** The coss files to add to the owner's app: what the project asked for, not what those import. */
   asked: CossKey[];
+  theme: boolean;
 }
+
+const THEME_HINT = 'If your app has its own Tailwind stylesheet, upload that instead.';
+const TAILWIND_OFF =
+  'coss ui needs Tailwind, which is off for this project. Set Tailwind to Auto in Settings.';
 
 const NAMES = new Intl.ListFormat('en', { type: 'conjunction' });
 
@@ -21,28 +29,37 @@ const count = (files: number, noun: string): string => `${files} ${noun}${files 
 
 /**
  * Offers the coss ui files that the project's components import and the project doesn't have
- * (spec/SPEC-coss-preview.md), and says how to add the same files to the owner's app. Shows nothing
- * for a project that needs none.
+ * (spec/SPEC-coss-preview.md), and coss's theme when it has no Tailwind stylesheet, and says how to
+ * add the same to the owner's app. Shows nothing for a project that needs none.
  */
 export function CossNotice({ load = loadCossRegistry }: { load?: () => Promise<RegistryResult> }) {
   const store = useEditorStore();
   const files = useEditorState((s) => s.project.files);
   const aliases = useEditorState((s) => s.project.settings.aliases);
   const modules = useEditorState((s) => s.analysis?.modules);
+  const tailwindOff = useEditorState((s) => s.project.settings.tailwind === 'off');
   const [copy, setCopy] = useState<RegistryResult | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
+  const [withTheme, setWithTheme] = useState(true);
   const [lastAdded, setLastAdded] = useState<Added | null>(null);
   const noticeRef = useRef<HTMLDivElement>(null);
   const id = useId();
 
   const needed = useMemo(
-    () => modules !== undefined && missingAliasImports(modules, aliases).length > 0,
-    [modules, aliases],
+    () =>
+      modules !== undefined &&
+      (missingAliasImports(modules, aliases).length > 0 || mightNeedTheme({ files, aliases })),
+    [modules, aliases, files],
   );
   const offer = useMemo(
     () =>
       copy?.ok === true && modules !== undefined
-        ? missingCossFiles({ files, aliases }, modules, copy.registry)
+        ? {
+            missing: missingCossFiles({ files, aliases }, modules, copy.registry),
+            hasCossFile: hasCossFile({ files, aliases }, copy.registry),
+            themePath: themePath({ files, aliases }),
+            theme: copy.registry.theme,
+          }
         : null,
     [copy, files, aliases, modules],
   );
@@ -69,21 +86,31 @@ export function CossNotice({ load = loadCossRegistry }: { load?: () => Promise<R
   const present = useMemo(() => new Set(files.map((file) => file.path)), [files]);
   const added = lastAdded?.paths.every((path) => present.has(path)) === true ? lastAdded : null;
 
-  const missing = offer !== null && offer.files.length > 0 ? offer : null;
+  const missing = offer !== null && offer.missing.files.length > 0 ? offer.missing : null;
+  // Offered with the files, or by itself to a project that already has some.
+  const theme: ProjectFile | null =
+    offer !== null && offer.themePath !== null && (missing !== null || offer.hasCossFile)
+      ? { kind: 'css', path: offer.themePath, content: offer.theme }
+      : null;
+  const offered = [
+    ...(missing?.files ?? []),
+    ...(theme !== null && (missing === null || withTheme) ? [theme] : []),
+  ];
   const failure = needed && copy?.ok === false ? copy.reason : null;
 
   const add = () => {
-    if (missing === null) return;
-    const result = store.putFiles(missing.files);
+    const addsTheme = theme !== null && offered.includes(theme);
+    const result = store.putFiles(offered, addsTheme ? { globalStyle: theme.path } : {});
     if (!result.ok) return setErrors(result.error.split('\n'));
     setErrors([]);
     setLastAdded({
-      paths: missing.files.map((file) => file.path),
-      asked: [...new Set([...(added?.asked ?? []), ...missing.asked])],
+      paths: offered.map((file) => file.path),
+      asked: [...new Set([...(added?.asked ?? []), ...(missing?.asked ?? [])])],
+      theme: addsTheme || added?.theme === true,
     });
   };
 
-  if (missing === null && failure === null && added === null) return null;
+  if (offered.length === 0 && failure === null && added === null) return null;
   return (
     <div
       ref={noticeRef}
@@ -101,12 +128,33 @@ export function CossNotice({ load = loadCossRegistry }: { load?: () => Promise<R
             {missing.asked.length === 1 ? 'isn’t' : 'aren’t'} in the project. Your app needs these
             files too.
           </p>
+          {theme !== null ? (
+            <CheckboxField
+              label={`Also add coss’s theme (${theme.path})`}
+              hint={<p className="coss-hint">{THEME_HINT}</p>}
+              checked={withTheme}
+              onChange={setWithTheme}
+            />
+          ) : null}
+          {tailwindOff ? <p>{TAILWIND_OFF}</p> : null}
           <Button size="sm" onClick={add}>
-            Add {count(missing.files.length, 'coss file')}
+            Add {count(offered.length, 'coss file')}
           </Button>
         </Alert>
       ) : null}
-      {missing !== null && errors.length > 0 ? (
+      {missing === null && theme !== null ? (
+        <Alert role="status" variant="info" aria-labelledby={`${id}-title`}>
+          <h2 id={`${id}-title`}>The coss ui components have no theme</h2>
+          <p>
+            They look unstyled without one. This adds {theme.path}. {THEME_HINT}
+          </p>
+          {tailwindOff ? <p>{TAILWIND_OFF}</p> : null}
+          <Button size="sm" onClick={add}>
+            Add coss’s theme
+          </Button>
+        </Alert>
+      ) : null}
+      {offered.length > 0 && errors.length > 0 ? (
         <Alert variant="error">
           <p>Nothing was added.</p>
           <ul>
@@ -118,7 +166,7 @@ export function CossNotice({ load = loadCossRegistry }: { load?: () => Promise<R
       ) : null}
       {failure === 'failed' ? (
         <Alert role="status" variant="warning">
-          <p>Some imports aren’t in the project. The editor couldn’t check if coss ui has them.</p>
+          <p>The editor couldn’t check which coss ui files this project needs.</p>
           <Button variant="outline" size="sm" onClick={() => void load().then(setCopy)}>
             Try again
           </Button>
@@ -127,8 +175,8 @@ export function CossNotice({ load = loadCossRegistry }: { load?: () => Promise<R
       {failure === 'outdated' ? (
         <Alert role="status" variant="warning">
           <p>
-            Some imports aren’t in the project. Reload the page to check if coss ui has them: the
-            editor has a newer version.
+            The editor has a newer version. Reload the page to check which coss ui files this
+            project needs.
           </p>
         </Alert>
       ) : null}
@@ -145,10 +193,13 @@ function AddedFiles({ added, onDismiss }: { added: Added; onDismiss: () => void 
           <li key={path}>{path}</li>
         ))}
       </ul>
-      <p>Your app needs them too. Run this in it:</p>
-      <Command
-        text={`npx shadcn@latest add ${added.asked.map((k) => `@coss/${nameOf(k)}`).join(' ')}`}
-      />
+      <p>Your app needs them too. In its folder, run:</p>
+      {added.theme ? <Command text="npx shadcn@latest init @coss/style" /> : null}
+      {added.asked.length > 0 ? (
+        <Command
+          text={`npx shadcn@latest add ${added.asked.map((key) => `@coss/${nameOf(key)}`).join(' ')}`}
+        />
+      ) : null}
       <Button variant="outline" size="sm" onClick={onDismiss}>
         Dismiss
       </Button>

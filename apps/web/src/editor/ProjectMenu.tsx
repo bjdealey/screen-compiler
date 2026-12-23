@@ -7,6 +7,7 @@ import {
   saveTextFile,
   startNewProject,
 } from '../project/projectFileActions.ts';
+import { reportError } from '../sentry.ts';
 import { useEditorStore, useReadOnly } from './EditorContext.tsx';
 
 export interface ProjectMenuProps {
@@ -136,7 +137,8 @@ export function ProjectMenu({
     const { fileName, text } = projectDownload(store.getState().project);
     try {
       saveFile(fileName, text);
-    } catch {
+    } catch (error) {
+      reportError('The project could not be downloaded.', error);
       setNotice({ kind: 'error', messages: ['The project could not be downloaded.'] });
       return;
     }

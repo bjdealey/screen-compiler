@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type Ref } from
 import type { Diagnostic, ExportResponse } from '@screen-compiler/shared';
 import { exportScreen, type ExportResult } from '../api/client.ts';
 import { saveTextFile } from '../project/projectFileActions.ts';
+import { reportError } from '../sentry.ts';
 import { useEditorState, useEditorStore, useReadOnly } from './EditorContext.tsx';
 
 const OUTDATED_MESSAGE = 'This editor is out of date. Reload the page to keep working.';
@@ -124,7 +125,8 @@ function ExportedFile({
   const download = () => {
     try {
       saveTextFile(fileName, file.code, 'text/plain;charset=utf-8');
-    } catch {
+    } catch (error) {
+      reportError('The exported file could not be downloaded.', error);
       return failed('The file could not be downloaded.');
     }
     succeeded(`Downloaded ${fileName}.`);
@@ -133,7 +135,11 @@ function ExportedFile({
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(file.code);
-    } catch {
+    } catch (error) {
+      // A browser that doesn't allow the clipboard isn't a fault in the editor.
+      if (!(error instanceof DOMException && error.name === 'NotAllowedError')) {
+        reportError('The exported code could not be copied.', error);
+      }
       return failed('Couldn’t copy. Select the code and copy it yourself.');
     }
     succeeded('Copied to the clipboard.');

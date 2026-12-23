@@ -140,6 +140,16 @@ describe('the preview bundle', () => {
     });
   }, 60_000);
 
+  // With no icon named, a browser asks for /favicon.ico when the page is opened directly. The
+  // preview's policy (img-src data: blob:) blocks that, and Firefox logs it as a console error.
+  it('names an empty data: icon in its head, so no /favicon.ico is asked for', async () => {
+    await withBuiltDist((dist) => {
+      const html = readFileSync(join(dist, 'preview.html'), 'utf8');
+      const head = /<head>([\s\S]*?)<\/head>/.exec(html)?.[1];
+      expect(head).toContain('<link rel="icon" href="data:," />');
+    });
+  }, 60_000);
+
   it('the check can see Sentry: the editor bundle contains it', async () => {
     const chunks = await buildWeb();
     const editor = chunks.find((c) => c.isEntry && c.name === 'main');

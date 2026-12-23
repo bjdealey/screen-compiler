@@ -56,14 +56,18 @@ that can't reach the network (ADR-0005), and its JS budget is 150 kB gzipped.
 
 - Pros: saves up to about 140 kB gzipped for a project that uses a few icons.
 - Rejected for now: it needs a chunk for each of more than a thousand icons and a special case in the loader.
-  The whole set is one cached file. It can be added later without changing anything else.
+  It can be added later without changing anything else.
 
 ## Consequences
 
-- 473 of coss's 531 particles can be previewed. The rest name the package they're missing.
-- A project that uses icons downloads about 143 kB more, once; the browser then caches it.
+- 473 of coss's 531 particles have every package they need. The rest name the one they're missing.
+- A project that uses icons downloads about 143 kB more for each new preview frame, which means each
+  analysis: browsers don't share cached files between sandboxed frames. Edits to a screen don't make
+  a new frame.
 - The preview's packages need updating with the app's other dependencies, and `pnpm audit` covers
   them.
 - `lucide-react` becomes a dependency of `apps/web`, for the preview only. The editor still doesn't
   use it (ADR-0009).
+- A project can now hold files the owner's app doesn't have yet, so the editor gives the command that
+  adds them there.
 - The export is unaffected: it's still a file that imports the owner's components.

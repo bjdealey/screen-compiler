@@ -33,6 +33,9 @@ The preview has its own copy of a fixed list of packages:
 - Named, namespace and default imports all work, as they do in an app built with Vite.
 - **Loaded on demand.** The frame fetches only the packages its modules import, once, before any
   module runs. A project that imports none fetches nothing extra.
+- **Fetched again for each new frame.** Browsers don't reuse cached files between sandboxed frames, so
+  a new frame downloads its packages again, as it already does React. A new frame is made after an
+  analysis, not after an edit to a screen.
 - While they load, the frame holds the latest `render` message, as it does today before `load`.
 - **If a package can't be fetched,** the frame reports a load error naming it. Components that need
   it show an error box; every other component still renders.
@@ -48,7 +51,8 @@ A placeholder, and the matching problem in the library, says which of the two ca
 - **A package the preview doesn't have:** anything else. "Particle can't be previewed: the preview
   doesn't have the package "next/link". It still exports normally."
 
-If a component has both, the message says both.
+If a component has both, the message says both. `resolveImport` records which case it is, so the
+preview and the library can't disagree.
 
 ## Adding missing coss files
 
@@ -67,7 +71,7 @@ When there is at least one, and the project has a `@/` alias, the library shows 
 file list:
 
 > **Some components need coss ui files**
-> accordion isn't in the project.
+> accordion isn't in the project. Your app needs these files too.
 > [Add 2 coss files]
 
 - The button adds the missing files **and every coss file they import in turn**, so one click is
@@ -76,13 +80,20 @@ file list:
   `@/` imports resolve to.
 - **It never replaces a file.** A file already in the project, such as the owner's own
   `src/lib/utils.ts`, is kept and used.
+- **The owner's app needs the same files.** The notice says so, and the result gives the command that
+  adds them there, with a Copy button: `npx shadcn@latest add @coss/accordion`, naming each missing
+  file that was asked for. That command also installs the packages. When the theme was
+  added, the result also gives `npx shadcn@latest init @coss/style`.
 - Adding is one undo step and goes through the same limits as an upload. If a limit refuses it,
   nothing is added and the notice shows the reason.
 - The result is announced like an upload's: the files that were added.
 - The notice names coss, because other libraries use the same paths. An owner who uses their own
   `components/ui` files uploads those instead, and the notice goes away.
-- The copy is a separate file that the editor downloads only when an unresolved import starts with
-  an alias. If the download fails, the notice says so and offers to try again.
+- The copy is a separate file that the editor downloads only when it might be needed: when an
+  unresolved import starts with an alias, or when the project has a file at `components/ui/<name>`
+  under the `@/` folder and no Tailwind stylesheet.
+- If the download fails, the notice says so and offers to try again. If what arrives isn't the coss
+  copy, which happens in a tab left open across a release, it asks the owner to reload.
 
 ## The coss theme
 
@@ -98,8 +109,19 @@ unstyled.
   `@source` lines and without the font lines that refer to themselves.
 - It's added as `index.css` in the folder that `@/` points to. If that path is taken, it's added as
   `coss.css` there; if both are taken, the theme isn't offered.
+- If the project's global stylesheets are a chosen list, the theme is added to the end of that list
+  in the same undo step. With `auto` it's picked up by itself.
 - If the Tailwind setting is `off`, the notice says that coss needs it on, and where to change it.
 - The theme is never added without the owner's click, and existing stylesheets aren't changed.
+
+## Pasting one particle after another
+
+Pasted source starts at `<components folder>/Untitled.tsx` every time, so a second paste would replace
+the first without a word, and screens that use the first would show the second.
+
+- The path starts as the first free one: `Untitled.tsx`, then `Untitled-2.tsx`, and so on.
+- When the path typed is already taken, the button reads **Replace file** instead of **Add pasted
+  file**, and the result says which file was replaced.
 
 ## Telling particles apart
 
@@ -133,15 +155,18 @@ the preview.
    evaluates without an error, except `calendar`, which reports `@daypicker/react` as a package the
    preview doesn't have.
 3. The visual parity check covers a new fixture screen built from coss components, at the same 0.1%
-   limit as the other screens. The markup parity test covers it too.
+   limit as the other screens. The markup parity test covers it too. Base UI's generated ids depend on
+   the shape of the React tree, so that test renumbers React's generated ids by order of appearance,
+   the same way on both sides, and compares everything else exactly.
 4. A project that imports none of the packages fetches none of them, and one that imports only
    `clsx` fetches only `clsx`. A browser test checks the requests.
 5. When a package's request fails, a component that doesn't use it still renders, and one that does
    shows an error naming the package.
 6. No path that exists in the project is changed by the notice's button, and one undo removes
    everything the button added.
-7. The budgets in CONSTRAINTS.md pass, including the new one for preview packages.
-8. axe finds nothing critical or serious with the notice showing.
+7. Pasting two particles in a row, without touching the path, keeps both.
+8. The budgets in CONSTRAINTS.md pass, including the new one for preview packages.
+9. axe finds nothing critical or serious with the notice showing.
 
 ## Evidence
 
@@ -160,8 +185,19 @@ the pinned commit:
 
 Most of the particles left out use the date picker (34) or `next/link` (16).
 
+## Fixtures
+
+- The outside-package fixture uses `clsx`, which the preview will now have. It moves to `date-fns`, so
+  the placeholder is still checked.
+- The coss screen has its own fixture project and stylesheet, so coss's theme can't restyle the
+  existing screens or their 0.1% baselines.
+
 ## Known limits
 
+- **Download per analysis.** Icons add 143 kB gzipped to every new frame of a project that uses them.
+  Verify measures it on staging. Loading only the icons in use is the next step if it's too slow.
+- **Toasts.** 15 particles show a toast through a provider that coss's site puts around the whole
+  page. They render, but their button does nothing in the preview.
 - **Props of coss components.** The analyzer has no types for outside packages, so a coss component
   typed from Base UI, such as `Accordion`, shows "No props" when placed by itself. Particles take no
   props, so they aren't affected. Loading those types would work against the open memory limit

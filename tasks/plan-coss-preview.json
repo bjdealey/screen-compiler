@@ -1,0 +1,222 @@
+{
+  "issues": [
+    {
+      "key": "outside-package-fixture",
+      "title": "Move the outside-package fixture to a package the preview won't have",
+      "goal": "The placeholder and parity checks keep covering an outside package once clsx can be previewed.",
+      "acceptance": [
+        "fixtures/components/Chart.tsx imports date-fns instead of clsx, and still renders the same markup in the fixture app",
+        "the markup parity stand-in and the analyzer tests use date-fns",
+        "e2e/parity.spec.ts still checks a placeholder on the outside-package screen"
+      ],
+      "verify": "pnpm test apps/web/src/preview/parity.test.tsx apps/api/src/analyze/modules.test.ts",
+      "likelyFiles": [
+        "fixtures/components/Chart.tsx",
+        "fixtures/app/package.json",
+        "apps/web/src/preview/parityHarness.ts",
+        "apps/api/src/analyze/modules.test.ts"
+      ],
+      "spec": "spec/SPEC-coss-preview.md#packages-the-preview-can-load",
+      "dependsOn": [],
+      "risk": "low",
+      "riskReason": "test fixtures only",
+      "areas": ["web", "api"]
+    },
+    {
+      "key": "import-contract",
+      "title": "Mark each unresolved import as a missing file or package",
+      "goal": "The API tells the editor and the preview why an import didn't resolve, and an old tab is asked to reload.",
+      "acceptance": [
+        "resolveImport gives external imports missing: file for a relative or alias specifier, and missing: package for the rest",
+        "CONTRACT_VERSION is 2, and a request with 1 gets 409 CLIENT_OUTDATED",
+        "the placeholder and the library name a missing file or a missing package in the spec's words, and both when a component has both"
+      ],
+      "verify": "pnpm test packages/shared apps/api/src/analyze/modules.test.ts apps/web/src/preview/loader.test.ts",
+      "likelyFiles": [
+        "packages/shared/src/paths.ts",
+        "packages/shared/src/api.ts",
+        "apps/api/src/analyze/modules.ts",
+        "apps/web/src/preview/loader.ts"
+      ],
+      "spec": "spec/SPEC-coss-preview.md#clearer-placeholders",
+      "dependsOn": ["outside-package-fixture"],
+      "risk": "high",
+      "riskReason": "changes the API contract the editor relies on",
+      "areas": ["web", "api", "shared"]
+    },
+    {
+      "key": "preview-packages",
+      "title": "Load coss's packages in the preview",
+      "goal": "A component that imports Base UI, lucide-react or the class-name helpers renders in the preview.",
+      "acceptance": [
+        "resolveImport gives kind package for each exact specifier in PREVIEW_PACKAGES, after React, files and aliases",
+        "the frame fetches only the packages its modules import, before any module runs, and holds the latest render meanwhile",
+        "named, namespace and default imports of each package work, and React is the preview's own copy",
+        "a package that can't be fetched is reported once by name, and components that don't need it still render",
+        "bundle-size.mjs holds the packages to 400 kB and the rest of the preview to 150 kB, and the bundle test fails if a package reaches the preview's starting code"
+      ],
+      "verify": "pnpm test packages/shared/src/paths.test.ts apps/web/src/preview",
+      "likelyFiles": [
+        "packages/shared/src/paths.ts",
+        "packages/shared/src/api.ts",
+        "apps/web/src/preview/packages.ts",
+        "apps/web/src/preview/loader.ts",
+        "scripts/bundle-size.mjs"
+      ],
+      "spec": "spec/SPEC-coss-preview.md#packages-the-preview-can-load",
+      "dependsOn": ["import-contract"],
+      "risk": "high",
+      "riskReason": "security boundary: gives untrusted code new modules in the sandboxed frame",
+      "areas": ["web", "shared"]
+    },
+    {
+      "key": "coss-copy",
+      "title": "Add the pinned copy of coss ui's files",
+      "goal": "The editor can look up any coss file, and what it imports, without the network.",
+      "acceptance": [
+        "scripts/vendor-coss.mjs writes the data file from a checkout at the ADR-0009 commit, and refuses any other commit",
+        "the data file has every ui, lib and hooks file with site-style @/ imports, the theme without its @source and self-referring font lines, and the MIT licence",
+        "given the project's files, aliases and unresolved imports, a pure function returns the missing coss files with everything they import, each at its path, leaving out paths that exist",
+        "the data file is a separate chunk that the editor's starting code doesn't include"
+      ],
+      "verify": "pnpm test apps/web/src/coss",
+      "likelyFiles": [
+        "scripts/vendor-coss.mjs",
+        "apps/web/src/coss/registry.json",
+        "apps/web/src/coss/missing.ts",
+        "apps/web/src/coss/missing.test.ts"
+      ],
+      "spec": "spec/SPEC-coss-preview.md#adding-missing-coss-files",
+      "dependsOn": ["import-contract"],
+      "risk": "medium",
+      "riskReason": "new module with third-party source",
+      "areas": ["web"]
+    },
+    {
+      "key": "coss-notice",
+      "title": "Offer to add missing coss files",
+      "goal": "One click in the library adds the coss files a pasted particle needs.",
+      "acceptance": [
+        "the notice names the missing coss files, counts what it will add, and appears only when the rules in the spec are met",
+        "the button adds them all as one undo step and never changes an existing file",
+        "the result is announced and gives the shadcn command that adds the same files to the owner's app, with a Copy button",
+        "a refused limit adds nothing and shows why; a failed download offers to try again, and a wrong reply asks for a reload"
+      ],
+      "verify": "pnpm test apps/web/src/editor",
+      "likelyFiles": [
+        "apps/web/src/editor/CossNotice.tsx",
+        "apps/web/src/editor/CossNotice.test.tsx",
+        "apps/web/src/editor/Library.tsx",
+        "apps/web/src/editor/editor.css"
+      ],
+      "spec": "spec/SPEC-coss-preview.md#adding-missing-coss-files",
+      "dependsOn": ["coss-copy", "preview-packages"],
+      "risk": "medium",
+      "riskReason": "writes files into the project shared by every panel",
+      "areas": ["web"]
+    },
+    {
+      "key": "coss-theme",
+      "title": "Offer coss's theme with its files",
+      "goal": "coss components added to a project without a Tailwind stylesheet look right.",
+      "acceptance": [
+        "the checkbox shows, checked, only when no CSS file imports tailwindcss, and the theme goes to index.css or coss.css as the spec says",
+        "the theme is offered on its own when an unchanged coss ui file is there without a Tailwind stylesheet",
+        "with the Tailwind setting off, the notice says where to turn it on",
+        "files, theme and its place in a chosen stylesheet list are one undo step"
+      ],
+      "verify": "pnpm test apps/web/src/editor/CossNotice.test.tsx apps/web/src/coss",
+      "likelyFiles": [
+        "apps/web/src/editor/CossNotice.tsx",
+        "apps/web/src/editor/CossNotice.test.tsx",
+        "apps/web/src/coss/missing.ts",
+        "apps/web/src/coss/missing.test.ts"
+      ],
+      "spec": "spec/SPEC-coss-preview.md#the-coss-theme",
+      "dependsOn": ["coss-notice"],
+      "risk": "low",
+      "riskReason": "one notice, with its own tests",
+      "areas": ["web"]
+    },
+    {
+      "key": "paste-path",
+      "title": "Keep an earlier paste when pasting again",
+      "goal": "Pasting a second particle never silently replaces the first.",
+      "acceptance": [
+        "the paste path starts as the first free Untitled.tsx, Untitled-2.tsx and so on, each time the dialog opens and after each paste",
+        "when the typed path is taken the button reads Replace file, and the result names the replaced file"
+      ],
+      "verify": "pnpm test apps/web/src/editor/UploadDialog.test.tsx apps/web/src/project/uploads.test.ts",
+      "likelyFiles": [
+        "apps/web/src/project/uploads.ts",
+        "apps/web/src/project/uploads.test.ts",
+        "apps/web/src/editor/UploadDialog.tsx",
+        "apps/web/src/editor/UploadDialog.test.tsx"
+      ],
+      "spec": "spec/SPEC-coss-preview.md#pasting-one-particle-after-another",
+      "dependsOn": [],
+      "risk": "low",
+      "riskReason": "one dialog, with its own tests",
+      "areas": ["web"]
+    },
+    {
+      "key": "same-name-components",
+      "title": "Show the file name when components share a name",
+      "goal": "The owner can tell one Particle from another.",
+      "acceptance": [
+        "the layers panel and its component picker show Name (file) when two or more components share the name",
+        "a name used once looks as it does today",
+        "accessible names in existing tests don't change"
+      ],
+      "verify": "pnpm test apps/web/src/editor/Layers.test.tsx",
+      "likelyFiles": ["apps/web/src/editor/Layers.tsx", "apps/web/src/editor/Layers.test.tsx"],
+      "spec": "spec/SPEC-coss-preview.md#telling-particles-apart",
+      "dependsOn": [],
+      "risk": "low",
+      "riskReason": "copy inside one panel",
+      "areas": ["web"]
+    },
+    {
+      "key": "coss-parity",
+      "title": "Check coss components for parity",
+      "goal": "A screen built from coss components exports to the same thing it previews.",
+      "acceptance": [
+        "a coss fixture screen, in its own fixture project and stylesheet, passes the markup parity test and the 0.1% visual check",
+        "the markup test renumbers React's generated ids the same way on both sides and compares the rest exactly",
+        "every file in the coss copy evaluates in the real analyzer and loader, except calendar, which names @daypicker/react",
+        "the screen's export type-checks with no errors"
+      ],
+      "verify": "pnpm test apps/web/src/preview/parity.test.tsx apps/web/src/coss",
+      "likelyFiles": [
+        "fixtures/coss",
+        "fixtures/app/package.json",
+        "fixtures/app/build.mjs",
+        "e2e/parity.spec.ts",
+        "apps/web/src/preview/parityHarness.ts"
+      ],
+      "spec": "spec/SPEC-coss-preview.md#success-criteria",
+      "dependsOn": ["coss-copy", "preview-packages"],
+      "risk": "medium",
+      "riskReason": "new packages in the shared fixture app",
+      "areas": ["web"]
+    },
+    {
+      "key": "coss-flow",
+      "title": "Test pasting a coss particle from start to finish",
+      "goal": "The flow the owner reported stays working.",
+      "acceptance": [
+        "the e2e test pastes p-accordion-1 into an empty project, uses the notice, places the particle and sees it styled, with no placeholder or error; a second paste keeps both",
+        "in clean preview, clicking a closed item opens it",
+        "a browser test shows that a project without these packages fetches none, and one with only clsx fetches only clsx",
+        "axe finds nothing critical or serious with the notice showing"
+      ],
+      "verify": "pnpm e2e e2e/coss.spec.ts",
+      "likelyFiles": ["e2e/coss.spec.ts", "e2e/a11y.spec.ts"],
+      "spec": "spec/SPEC-coss-preview.md#success-criteria",
+      "dependsOn": ["coss-theme", "same-name-components", "paste-path", "coss-parity"],
+      "risk": "low",
+      "riskReason": "test-only change",
+      "areas": ["web"]
+    }
+  ]
+}

@@ -59,6 +59,9 @@ test('a pasted particle works after one click, and a second paste keeps both', a
 
   await expect(notice(page)).toContainText('accordion isn’t in the project.', { timeout: 30_000 });
   await expect(notice(page).getByRole('checkbox')).toBeChecked();
+  // The label has the row beside the box: it once shared a column with the hint, a letter wide.
+  const label = await notice(page).getByText('Also add coss’s theme').boundingBox();
+  expect(label!.width).toBeGreaterThan(120);
   const { violations } = await new AxeBuilder({ page }).analyze();
   expect(violations.filter((v) => v.impact === 'critical' || v.impact === 'serious')).toEqual([]);
 

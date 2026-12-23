@@ -248,7 +248,8 @@
   list-style: disc;
 }
 .coss-notice .coss-hint {
-  flex-basis: 100%;
+  grid-column: 1 / -1;
+  color: var(--muted-foreground);
 }
 .coss-command {
   display: grid;

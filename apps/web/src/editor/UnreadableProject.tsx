@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { productName } from '@screen-compiler/shared';
+import { Alert } from '../ui/alert.tsx';
+import { Button } from '../ui/button.tsx';
 
 export interface UnreadableProjectProps {
   /** Why the saved project can't be read. */
@@ -47,7 +49,7 @@ export function UnreadableProject({
     <main className="unreadable">
       <h1>{productName}</h1>
       <h2>The saved project can’t be opened</h2>
-      <p role="alert">{message}</p>
+      <Alert variant="error">{message}</Alert>
       <p>
         The saved copy has not been changed. Download it to keep it, or to send it to someone who
         can repair it.
@@ -66,9 +68,9 @@ export function UnreadableProject({
           here.
         </p>
       )}
-      <button type="button" disabled={!canReplace} onClick={onStartNew}>
+      <Button variant="destructive" size="sm" disabled={!canReplace} onClick={onStartNew}>
         Replace the saved copy with a new project
-      </button>
+      </Button>
     </main>
   );
 }

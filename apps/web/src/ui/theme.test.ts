@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -123,5 +123,38 @@ describe('the editor’s tokens meet WCAG 2.2 AA', () => {
     expect(contrast(parse('--alpha(var(--color-black) / 10%)'), white)).toBeCloseTo(1.25, 1);
     expect(contrast(parse('var(--color-neutral-400)'), white)).toBeCloseTo(2.58, 1);
     expect(contrast([1, 1, 1, 1], parse('var(--color-red-500)'))).toBeCloseTo(3.81, 1);
+  });
+});
+
+/** The editor's and the canvas's own code: not src/ui, not src/preview, not the tests. */
+const sources = ['editor', 'canvas'].flatMap((folder) => {
+  const dir = join(import.meta.dirname, '..', folder);
+  return readdirSync(dir)
+    .filter((file) => /\.(tsx?|css)$/.test(file) && !/\.test\./.test(file))
+    .map((file) => ({ file: `${folder}/${file}`, text: readFileSync(join(dir, file), 'utf8') }));
+});
+
+const HUES =
+  'slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose';
+/** A hex, rgb(), hsl() or oklch() colour, or one of Tailwind's palette (`bg-red-600`). */
+const COLOUR = new RegExp(
+  `#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\\b|\\b(?:rgb|hsl|oklch)a?\\(|-(?:${HUES})-\\d{2,3}\\b`,
+  'gi',
+);
+
+const found = (pattern: RegExp) =>
+  sources.flatMap(({ file, text }) => (text.match(pattern) ?? []).map((m) => `${file}: ${m}`));
+
+describe('the editor and the canvas take their look from src/ui', () => {
+  it('has no colour literal', () => {
+    expect(sources.length).toBeGreaterThan(10);
+    expect('color: #fff; rgba(0, 0, 0, 0.5); bg-red-600; var(--color-blue-100)').toMatch(COLOUR);
+    expect(found(COLOUR)).toEqual([]);
+  });
+
+  it('has no control with the browser’s default look', () => {
+    expect(found(/<(?:button|select|textarea)\b/g)).toEqual([]);
+    // The project menu's file input, which is never shown.
+    expect(found(/<input\b/g)).toEqual(['editor/ProjectMenu.tsx: <input']);
   });
 });

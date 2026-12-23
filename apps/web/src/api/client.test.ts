@@ -49,7 +49,7 @@ describe('analyze', () => {
     expect(url).toBe('/api/analyze');
     expect(init.method).toBe('POST');
     const headers = init.headers as Record<string, string>;
-    expect(headers[CONTRACT_HEADER]).toBe('1');
+    expect(headers[CONTRACT_HEADER]).toBe('2');
     expect(headers['Content-Type']).toBe('application/json');
     expect(JSON.parse(init.body as string)).toEqual(buildAnalyzeRequest(input));
   });

@@ -4,9 +4,10 @@ import type {
   CompiledModule,
   CompiledStyle,
   EditorToPreview,
+  MissingImport,
   PreviewToEditor,
 } from '@screen-compiler/shared';
-import { PREVIEW_PROTOCOL } from '@screen-compiler/shared';
+import { missingImports, PREVIEW_PROTOCOL } from '@screen-compiler/shared';
 import * as React from 'react';
 import * as ReactDom from 'react-dom';
 import * as JsxRuntime from 'react/jsx-runtime';
@@ -64,9 +65,31 @@ const REACT_MODULES = {
   'react-dom': ReactDom,
 } as const;
 
-function placeholderFor(name: string, missing: string[]): React.ComponentType {
-  const list = missing.map((specifier) => `"${specifier}"`).join(', ');
-  const text = `${name} can't be previewed: it imports ${list}, which isn't in the project.`;
+/** Why something that imports these specifiers can't be previewed, as one sentence part. */
+function whyMissing(specifiers: string[], kinds: ReadonlyMap<string, MissingImport>): string {
+  const quoted = (kind: MissingImport): string[] =>
+    specifiers.filter((s) => (kinds.get(s) ?? 'package') === kind).map((s) => `"${s}"`);
+  const files = quoted('file');
+  const packages = quoted('package');
+  const parts: string[] = [];
+  if (files.length === 1) parts.push(`the file ${files[0]} isn't in the project`);
+  if (files.length > 1) parts.push(`the files ${files.join(', ')} aren't in the project`);
+  if (packages.length > 0) {
+    const noun = packages.length === 1 ? 'package' : 'packages';
+    parts.push(`the preview doesn't have the ${noun} ${packages.join(', ')}`);
+  }
+  return parts.join(', and ');
+}
+
+function placeholderFor(
+  name: string,
+  missing: string[],
+  kinds: ReadonlyMap<string, MissingImport>,
+): React.ComponentType {
+  const exportsAnyway = missing.every((specifier) => kinds.get(specifier) !== 'file');
+  const text = `${name} can't be previewed: ${whyMissing(missing, kinds)}.${
+    exportsAnyway ? ' It still exports normally.' : ''
+  }`;
   const Placeholder = (): React.ReactElement =>
     React.createElement(
       'div',
@@ -100,6 +123,7 @@ export function createLoader(message: LoadMessage, hooks: LoaderHooks): Loader {
   const records = new Map<AppPath, { exports: unknown }>();
   const failures = new Map<AppPath, ModuleLoadError>();
   const appliedStyles = new Set<AppPath>();
+  const missingKinds = missingImports(message.modules);
 
   // The files that host a component with unresolved imports, and what each is missing. Their code
   // never runs, whoever asks for it, so a placeholder's file can't be reached by a require or a
@@ -118,10 +142,7 @@ export function createLoader(message: LoadMessage, hooks: LoaderHooks): Loader {
   function evaluate(path: AppPath): unknown {
     const missing = placeholderFiles.get(path);
     if (missing !== undefined) {
-      const list = missing.map((specifier) => `"${specifier}"`).join(', ');
-      throw new Error(
-        `${path} can't be previewed: it imports ${list}, which isn't in the project, so it isn't run`,
-      );
+      throw new Error(`${path} can't be previewed: ${whyMissing(missing, missingKinds)}`);
     }
     const done = records.get(path);
     if (done !== undefined) return done.exports;
@@ -200,7 +221,7 @@ export function createLoader(message: LoadMessage, hooks: LoaderHooks): Loader {
   for (const spec of message.components) {
     const key = refKey(spec.ref);
     if (spec.unresolvedImports.length > 0) {
-      const placeholder = placeholderFor(spec.name, spec.unresolvedImports);
+      const placeholder = placeholderFor(spec.name, spec.unresolvedImports, missingKinds);
       placeholders.set(key, placeholder);
       components.set(key, { kind: 'placeholder', component: placeholder });
     }

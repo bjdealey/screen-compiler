@@ -2,7 +2,7 @@ import type { CompiledModule, TextFile } from '@screen-compiler/shared';
 import { describe, expect, it } from 'vitest';
 import { findComponents } from './components.ts';
 import { fixtureRequest } from './fixtureFiles.ts';
-import { compileModules, unresolvedImportsOf } from './modules.ts';
+import { compileModules, unresolvedImportProblems, unresolvedImportsOf } from './modules.ts';
 
 const DIR = 'src/components';
 
@@ -64,7 +64,10 @@ describe('compileModules on fixtures/components', () => {
       path: `${DIR}/lib/greet.ts`,
     });
     expect(find('Counter.tsx').imports['react']).toEqual({ kind: 'react', module: 'react' });
-    expect(find('Chart.tsx').imports['date-fns']).toEqual({ kind: 'external' });
+    expect(find('Chart.tsx').imports['date-fns']).toEqual({
+      kind: 'external',
+      missing: 'package',
+    });
   });
 
   it('removes type-only imports, so TypeOnly requires nothing outside', () => {
@@ -174,7 +177,7 @@ export const x: A = b as unknown as A;`,
     });
     expect(modules[0]?.imports).toEqual({
       '../lib': { kind: 'file', path: 'src/lib/index.ts' },
-      './missing': { kind: 'external' },
+      './missing': { kind: 'external', missing: 'file' },
     });
   });
 });
@@ -210,6 +213,18 @@ describe('unresolvedImportsOf', () => {
   it('finds an outside package imported through another uploaded file, even in a cycle', () => {
     expect(unresolvedImportsOf('src/A.tsx', modules)).toEqual(['clsx']);
     expect(unresolvedImportsOf('src/b.ts', modules)).toEqual(['clsx']);
+  });
+
+  it('says whether a file or a package is missing in each problem', () => {
+    const missing = new Map([
+      ['@/gone', 'file' as const],
+      ['clsx', 'package' as const],
+    ]);
+    const [file, pkg] = unresolvedImportProblems(['@/gone', 'clsx'], missing);
+    expect(file?.message).toBe(
+      'The file "@/gone" isn\'t in the project, so the preview shows a placeholder.',
+    );
+    expect(pkg?.message).toContain('The preview doesn\'t have the package "clsx"');
   });
 
   it('is empty for a module whose imports all resolve', () => {

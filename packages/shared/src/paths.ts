@@ -1,4 +1,4 @@
-import type { CompiledStyle, ResolvedImport } from './api.ts';
+import type { CompiledModule, CompiledStyle, MissingImport, ResolvedImport } from './api.ts';
 import {
   appPathSchema,
   type AppPath,
@@ -147,6 +147,7 @@ function findFile(candidate: AppPath | null, filePaths: ReadonlySet<AppPath>): A
 /**
  * Resolves an import specifier the way the preview does, in order: React, relative path, alias,
  * then exact file, `.tsx`, `.ts`, `.css`, `/index.tsx`, `/index.ts`; anything else is external.
+ * A relative or alias specifier that finds nothing names a missing file; the rest name a package.
  * Paths compare case-sensitively.
  */
 export function resolveImport(
@@ -160,16 +161,19 @@ export function resolveImport(
   }
 
   const candidates: (AppPath | null)[] = [];
+  let missing: MissingImport = 'package';
   if (
     specifier === '.' ||
     specifier === '..' ||
     specifier.startsWith('./') ||
     specifier.startsWith('../')
   ) {
+    missing = 'file';
     candidates.push(normalize([...directoryOf(from), ...specifier.split('/')]));
   } else {
     for (const alias of aliases) {
       if (specifier.startsWith(alias.prefix)) {
+        missing = 'file';
         const rest = specifier.slice(alias.prefix.length);
         candidates.push(normalize((alias.target + rest).split('/')));
       }
@@ -180,7 +184,18 @@ export function resolveImport(
     const found = findFile(candidate, filePaths);
     if (found !== null) return { kind: 'file', path: found };
   }
-  return { kind: 'external' };
+  return { kind: 'external', missing };
+}
+
+/** What each unresolved specifier in the modules names. */
+export function missingImports(modules: readonly CompiledModule[]): Map<string, MissingImport> {
+  const missing = new Map<string, MissingImport>();
+  for (const { imports } of modules) {
+    for (const [specifier, resolved] of Object.entries(imports)) {
+      if (resolved.kind === 'external') missing.set(specifier, resolved.missing);
+    }
+  }
+  return missing;
 }
 
 /** The import path from one file to another, without an extension: "../components/Button". */

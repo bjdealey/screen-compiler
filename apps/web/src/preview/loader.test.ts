@@ -135,7 +135,7 @@ describe('require', () => {
 
   it('throws for an external import, which is reported as a load error', () => {
     const { loader, posted } = setup({
-      modules: [probe('a.tsx', 'lodash', { lodash: { kind: 'external' } })],
+      modules: [probe('a.tsx', 'lodash', { lodash: { kind: 'external', missing: 'package' } })],
       components: [spec('a.tsx', 'A')],
     });
     expect(loader.component(ref('a.tsx')).kind).toBe('error');
@@ -180,6 +180,40 @@ describe('components with unresolved imports', () => {
     expect(html).toContain('&quot;dayjs&quot;');
     expect(evaluated.mock.calls).toEqual([['b']]);
     expect(posted).toEqual([]);
+  });
+
+  it.each([
+    [
+      ['next/link'],
+      'Page can’t be previewed: the preview doesn’t have the package "next/link". It still exports normally.',
+    ],
+    [
+      ['next/link', 'zod'],
+      'Page can’t be previewed: the preview doesn’t have the packages "next/link", "zod". It still exports normally.',
+    ],
+    [['@/a'], 'Page can’t be previewed: the file "@/a" isn’t in the project.'],
+    [['@/a', './b'], 'Page can’t be previewed: the files "@/a", "./b" aren’t in the project.'],
+    [
+      ['zod', '@/a'],
+      'Page can’t be previewed: the file "@/a" isn’t in the project, and the preview doesn’t have the package "zod".',
+    ],
+  ])('say whether a file or a package is missing: %j', (specifiers, text) => {
+    const { loader } = setup({
+      modules: [
+        mod('page.tsx', '', {
+          '@/a': { kind: 'external', missing: 'file' },
+          './b': { kind: 'external', missing: 'file' },
+          'next/link': { kind: 'external', missing: 'package' },
+          zod: { kind: 'external', missing: 'package' },
+        }),
+      ],
+      components: [spec('page.tsx', 'Page', specifiers)],
+    });
+    const result = loader.component(ref('page.tsx'));
+    if (result.kind !== 'placeholder') throw new Error('expected a placeholder');
+    const html = renderToStaticMarkup(React.createElement(result.component));
+    const shown = html.replaceAll('&quot;', '"').replaceAll('&#x27;', '’');
+    expect(shown).toContain(`>${text}</div>`);
   });
 
   it('never run the file when a previewable module requires it', () => {

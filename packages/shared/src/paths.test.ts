@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   defaultSettings,
   globalStylesheets,
+  missingImports,
   relativeImportPath,
   renameFile,
   resolveImport,
@@ -236,22 +237,44 @@ describe('resolveImport', () => {
   });
 
   it('is case-sensitive', () => {
-    expect(resolveImport('./button', from, files, aliases)).toEqual({ kind: 'external' });
+    expect(resolveImport('./button', from, files, aliases)).toEqual({
+      kind: 'external',
+      missing: 'file',
+    });
     expect(resolveImport('@/components/BUTTON', from, files, aliases)).toEqual({
       kind: 'external',
+      missing: 'file',
     });
   });
 
   it('treats everything else as external', () => {
-    expect(resolveImport('lodash', from, files, aliases)).toEqual({ kind: 'external' });
-    expect(resolveImport('@scope/pkg', from, files, aliases)).toEqual({ kind: 'external' });
-    expect(resolveImport('./Missing', from, files, aliases)).toEqual({ kind: 'external' });
-    expect(resolveImport('@/nope', from, files, aliases)).toEqual({ kind: 'external' });
-    expect(resolveImport('../../../../out', from, files, aliases)).toEqual({ kind: 'external' });
+    expect(resolveImport('lodash', from, files, aliases)).toEqual({
+      kind: 'external',
+      missing: 'package',
+    });
+    expect(resolveImport('@scope/pkg', from, files, aliases)).toEqual({
+      kind: 'external',
+      missing: 'package',
+    });
+    expect(resolveImport('./Missing', from, files, aliases)).toEqual({
+      kind: 'external',
+      missing: 'file',
+    });
+    expect(resolveImport('@/nope', from, files, aliases)).toEqual({
+      kind: 'external',
+      missing: 'file',
+    });
+    expect(resolveImport('../../../../out', from, files, aliases)).toEqual({
+      kind: 'external',
+      missing: 'file',
+    });
   });
 
   it('does not treat a directory as a file', () => {
-    expect(resolveImport('./Card/', from, files, aliases)).toEqual({ kind: 'external' });
+    expect(resolveImport('./Card/', from, files, aliases)).toEqual({
+      kind: 'external',
+      missing: 'file',
+    });
   });
 });
 
@@ -300,6 +323,31 @@ function project(overrides: Partial<Project> = {}): Project {
     ...overrides,
   };
 }
+
+describe('missingImports', () => {
+  it('says whether each unresolved specifier names a file or a package, and skips the rest', () => {
+    const missing = missingImports([
+      {
+        path: 'src/a.tsx',
+        code: '',
+        imports: {
+          react: { kind: 'react', module: 'react' },
+          './b': { kind: 'file', path: 'src/b.ts' },
+          '@/gone': { kind: 'external', missing: 'file' },
+        },
+      },
+      {
+        path: 'src/b.ts',
+        code: '',
+        imports: { 'next/link': { kind: 'external', missing: 'package' } },
+      },
+    ]);
+    expect([...missing]).toEqual([
+      ['@/gone', 'file'],
+      ['next/link', 'package'],
+    ]);
+  });
+});
 
 describe('renameFile', () => {
   const base = project({

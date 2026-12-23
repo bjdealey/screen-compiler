@@ -1,9 +1,10 @@
-import type {
-  AppPath,
-  CompiledModule,
-  ComponentProblem,
-  ComponentSpec,
-  Diagnostic,
+import {
+  missingImports,
+  type AppPath,
+  type CompiledModule,
+  type ComponentProblem,
+  type ComponentSpec,
+  type Diagnostic,
 } from '@screen-compiler/shared';
 import ts from 'typescript';
 import {
@@ -157,6 +158,7 @@ export function findComponents(
   const { program, toVirtual } = createAnalysisProgram(input, realFs);
   const checker = program.getTypeChecker();
   const components: ComponentSpec[] = [];
+  const missing = missingImports(modules);
   const diagnostics: Diagnostic[] = [];
 
   /** Reads one file's syntax errors and exported components. */
@@ -231,7 +233,7 @@ export function findComponents(
       }
 
       const unresolvedImports = unresolvedImportsOf(path, modules);
-      problems.push(...unresolvedImportProblems(unresolvedImports));
+      problems.push(...unresolvedImportProblems(unresolvedImports, missing));
 
       const description = documentation(checker, exported, target);
       components.push({

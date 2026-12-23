@@ -8,7 +8,7 @@ using the data. Behaviour comes from [SPEC.md](SPEC.md) and numbers from
 
 The editor and the API always ship together in one Railway service, so there is one version of
 each contract at a time. Every `/api/*` request carries the header
-`X-Screen-Compiler-Contract: 1`. A request with another value, or with none, gets
+`X-Screen-Compiler-Contract: 2`. A request with another value, or with none, gets
 `409 CLIENT_OUTDATED`, and the editor asks the owner to reload. That's how a tab left open
 across a release finds out.
 
@@ -188,7 +188,8 @@ export interface CompiledModule {
 export type ResolvedImport =
   | { kind: 'react'; module: 'react' | 'react/jsx-runtime' | 'react-dom' }
   | { kind: 'file'; path: AppPath } // a source, css or asset file
-  | { kind: 'external' }; // anything else
+  | { kind: 'package'; name: PreviewPackage } // one of PREVIEW_PACKAGES: the preview has it
+  | { kind: 'external'; missing: 'file' | 'package' }; // anything else
 
 export interface CompiledStyle {
   path: AppPath; // a css file
@@ -339,7 +340,7 @@ export interface ApiError {
 | ------ | ------------------------ | --------------------------------------------------------------------------------------------------- | ------------------------------------------- |
 | 400    | `INVALID_JSON`           | The body isn't JSON                                                                                 | —                                           |
 | 404    | `NOT_FOUND`              | No such `/api/*` route                                                                              | —                                           |
-| 409    | `CLIENT_OUTDATED`        | `X-Screen-Compiler-Contract` is missing or isn't `1`                                                | `{ expected }`                              |
+| 409    | `CLIENT_OUTDATED`        | `X-Screen-Compiler-Contract` is missing or isn't `2`                                                | `{ expected }`                              |
 | 413    | `PAYLOAD_TOO_LARGE`      | Body over 5 MB, more than 300 text files, or one file over 512 kB                                   | `{ limit, path? }`                          |
 | 415    | `UNSUPPORTED_MEDIA_TYPE` | `Content-Type` isn't `application/json`                                                             | —                                           |
 | 422    | `VALIDATION_ERROR`       | The body doesn't match the schema, including a bad `AppPath`, or a tree over 2,000 nodes or 64 deep | `{ issues: [{ path, message }] }`           |
@@ -447,7 +448,13 @@ component may not accept a `style` prop.
 3. A specifier starting with an alias prefix has the prefix replaced by its target.
 4. A specifier that resolved to a path looks for that exact path first. Then it tries the
    path with `.tsx`, `.ts`, `.css` added, then `/index.tsx` and `/index.ts`.
-5. Anything not found is `external`.
+5. A specifier that is exactly one of `PREVIEW_PACKAGES` is `package`.
+6. Anything else is `external`. Its `missing` is `file` for a relative specifier or one that starts
+   with an alias prefix, and `package` for the rest.
+
+`PREVIEW_PACKAGES` is a constant list of specifiers in `packages/shared`, and `PreviewPackage` is
+their union type (SPEC-coss-preview.md). A `package` import is never in `unresolvedImports`. In the
+export's type check it's declared as `any`, like every other outside package.
 
 ## 5. Editor ↔ preview frame (`messages.ts`)
 
@@ -530,9 +537,14 @@ How the frame and the editor work together:
      Tailwind CSS, and nowhere else.
 - **Module loader:**
   - A component with a non-empty `unresolvedImports` renders as a placeholder, and its modules
-    are never evaluated.
+    are never evaluated. Its text comes from the `missing` of those imports in the `modules`.
   - `require` looks the specifier up in its module's `imports`:
     - React specifiers give the preview's own React.
+    - A `package` specifier gives the preview's own copy, marked as an ES module so that default
+      imports work. The frame fetches every package named in the `load` message's modules before it
+      evaluates any of them. A `render` that arrives meanwhile waits, and only the latest is kept.
+    - A package that couldn't be fetched throws when required. It's also reported once with
+      `loadError`, whose `path` is the package's specifier (as `tailwindcss` is today).
     - A source file gives that module's exports.
     - A css file gives its `classMap`, or `{}` for plain CSS.
     - An asset gives its data URL.

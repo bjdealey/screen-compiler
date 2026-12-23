@@ -226,8 +226,7 @@
   color: var(--destructive-foreground);
 }
 .screens h2 {
-  margin: 0;
-  font-size: 0.875rem;
+  font-weight: 600;
 }
 .screens-head {
   display: flex;
@@ -235,10 +234,8 @@
   align-items: center;
 }
 .screens-list {
-  margin: 0.25rem 0 0;
-  padding: 0;
-  list-style: none;
   max-height: 10rem;
+  margin-top: 0.5rem;
   overflow: auto;
 }
 .screens-row {
@@ -247,23 +244,20 @@
   gap: 0.25rem;
   align-items: center;
   margin-bottom: 0.25rem;
+  padding: 1px; /* room for a focus ring, which the list would cut off */
 }
-.screens-name {
-  flex: 1;
-  text-align: left;
+.screens-row > span {
+  overflow-wrap: anywhere;
 }
-.screens-name[aria-current='true'] {
-  font-weight: 700;
-  background: #e4e4e7;
+.screens-actions {
+  display: flex;
 }
 .screens-problem {
   margin: 0.25rem 0;
-  color: #991b1b;
-  font-size: 0.8125rem;
+  color: var(--destructive-foreground);
 }
 .screens-note {
-  margin: 0;
-  color: #52525b;
+  color: var(--muted-foreground);
   font-size: 0.75rem;
 }
 
@@ -335,53 +329,47 @@
 .layers-toolbar {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem;
-  align-items: center;
+  gap: 0.375rem;
 }
-.layers-toolbar select {
-  min-width: 0;
-  max-width: 100%;
-}
-.layers-help,
-.layers-empty {
-  margin: 0.25rem 0;
-  color: #52525b;
+.layers-help {
+  margin: 0.5rem 0;
+  color: var(--muted-foreground);
   font-size: 0.75rem;
 }
 .layers-problem {
   margin: 0.25rem 0;
-  color: #991b1b;
-  font-size: 0.8125rem;
-}
-.layers-tree {
-  margin-top: 0.25rem;
-  font-size: 0.8125rem;
+  color: var(--destructive-foreground);
 }
 .layers-row {
   padding-block: 0.125rem;
   padding-right: 0.25rem;
   border: 2px solid transparent;
+  border-radius: var(--radius-sm);
   cursor: default;
 }
 .layers-row[draggable='true'] {
   cursor: grab;
 }
-.layers-row-selected {
-  background: #dbeafe;
+.layers-row:hover {
+  background: var(--accent);
+}
+.layers-row[aria-selected='true'] {
+  background: var(--selection-muted);
+  color: var(--selection-foreground);
   font-weight: 600;
 }
 .layers-row:focus-visible {
-  outline: 2px solid #1d4ed8;
+  outline: 2px solid var(--ring);
   outline-offset: -2px;
 }
 .layers-row[data-drop='before'] {
-  border-top-color: #1d4ed8;
+  border-top-color: var(--selection);
 }
 .layers-row[data-drop='after'] {
-  border-bottom-color: #1d4ed8;
+  border-bottom-color: var(--selection);
 }
 .layers-row[data-drop='inside'] {
-  border-color: #1d4ed8;
+  border-color: var(--selection);
 }
 /* Its parts are items of the header's row. */
 .project-menu {

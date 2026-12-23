@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { screenComponentName, type Screen, type ScreenId } from '@screen-compiler/shared';
+import { Button } from '../ui/button.tsx';
+import { Input } from '../ui/fields.tsx';
 import { useEditorState, useEditorStore } from './EditorContext.tsx';
 
 /** "Screen 1", "Screen 2", ...: the first whose name in PascalCase no screen has yet. */
@@ -39,8 +41,9 @@ export function Screens() {
     <section aria-label="Screens" className="editor-panel screens">
       <div className="screens-head">
         <h2>Screens</h2>
-        <button
-          type="button"
+        <Button
+          variant="outline"
+          size="sm"
           onClick={() => {
             setConfirming(null);
             setRenaming(null);
@@ -48,7 +51,7 @@ export function Screens() {
           }}
         >
           New screen
-        </button>
+        </Button>
       </div>
       {problem ? (
         <p role="alert" className="screens-problem">
@@ -62,7 +65,8 @@ export function Screens() {
             return (
               <li key={screen.id}>
                 <form onSubmit={submitRename} className="screens-row">
-                  <input
+                  <Input
+                    className="min-w-24 flex-1"
                     aria-label={`New name for ${screen.name}`}
                     value={renaming.draft}
                     autoFocus
@@ -71,10 +75,12 @@ export function Screens() {
                       if (e.key === 'Escape') cancelRename();
                     }}
                   />
-                  <button type="submit">Save</button>
-                  <button type="button" onClick={cancelRename}>
+                  <Button type="submit" size="xs">
+                    Save
+                  </Button>
+                  <Button variant="outline" size="xs" onClick={cancelRename}>
                     Cancel
-                  </button>
+                  </Button>
                 </form>
               </li>
             );
@@ -88,62 +94,70 @@ export function Screens() {
                   className="screens-row"
                 >
                   <span>Delete {screen.name}? You can undo this.</span>
-                  <button
-                    type="button"
+                  <Button
+                    variant="destructive"
+                    size="xs"
                     onClick={() => {
                       setConfirming(null);
                       report(store.deleteScreen(screen.id));
                     }}
                   >
                     Delete
-                  </button>
-                  <button type="button" onClick={() => setConfirming(null)}>
+                  </Button>
+                  <Button variant="outline" size="xs" onClick={() => setConfirming(null)}>
                     Cancel
-                  </button>
+                  </Button>
                 </div>
               </li>
             );
           }
           return (
             <li key={screen.id} className="screens-row">
-              <button
-                type="button"
-                className="screens-name"
+              <Button
+                variant="ghost"
+                size="sm"
+                className="screens-name min-w-24 flex-1 shrink justify-start aria-[current=true]:bg-selection-muted aria-[current=true]:font-semibold aria-[current=true]:text-selection-foreground"
+                title={screen.name}
                 aria-current={isCurrent ? 'true' : undefined}
                 onClick={() => report(store.switchScreen(screen.id))}
               >
-                {screen.name}
-              </button>
-              <button
-                type="button"
-                aria-label={`Rename ${screen.name}`}
-                onClick={() => {
-                  setProblem(null);
-                  setConfirming(null);
-                  setRenaming({ id: screen.id, draft: screen.name });
-                }}
-              >
-                Rename
-              </button>
-              <button
-                type="button"
-                aria-label={`Duplicate ${screen.name}`}
-                onClick={() => report(store.duplicateScreen(screen.id))}
-              >
-                Duplicate
-              </button>
-              <button
-                type="button"
-                aria-label={`Delete ${screen.name}`}
-                disabled={screens.length <= 1}
-                title={screens.length <= 1 ? "The last screen can't be deleted" : undefined}
-                onClick={() => {
-                  setProblem(null);
-                  setConfirming(screen.id);
-                }}
-              >
-                Delete
-              </button>
+                <span className="truncate">{screen.name}</span>
+              </Button>
+              <div className="screens-actions">
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  aria-label={`Rename ${screen.name}`}
+                  onClick={() => {
+                    setProblem(null);
+                    setConfirming(null);
+                    setRenaming({ id: screen.id, draft: screen.name });
+                  }}
+                >
+                  Rename
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  aria-label={`Duplicate ${screen.name}`}
+                  onClick={() => report(store.duplicateScreen(screen.id))}
+                >
+                  Duplicate
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  aria-label={`Delete ${screen.name}`}
+                  disabled={screens.length <= 1}
+                  title={screens.length <= 1 ? "The last screen can't be deleted" : undefined}
+                  onClick={() => {
+                    setProblem(null);
+                    setConfirming(screen.id);
+                  }}
+                >
+                  Delete
+                </Button>
+              </div>
             </li>
           );
         })}

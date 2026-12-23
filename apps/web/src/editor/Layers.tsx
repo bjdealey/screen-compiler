@@ -10,6 +10,9 @@ import {
 import type { ComponentSpec, GroupNode, NodeId } from '@screen-compiler/shared';
 import type { ActionResult, EditorState } from '../project/store.ts';
 import type { Placement } from '../project/treeOps.ts';
+import { Button } from '../ui/button.tsx';
+import { Empty, EmptyDescription, EmptyTitle } from '../ui/empty.tsx';
+import { NativeSelect } from '../ui/fields.tsx';
 import { useEditorState, useEditorStore } from './EditorContext.tsx';
 import {
   isComponentDrag,
@@ -209,10 +212,11 @@ export function Layers() {
   return (
     <div className="layers">
       <div className="layers-toolbar">
-        <button ref={toolbarRef} type="button" onClick={addGroup} disabled={!root}>
+        <Button ref={toolbarRef} variant="outline" size="sm" onClick={addGroup} disabled={!root}>
           Add group
-        </button>
-        <select
+        </Button>
+        <NativeSelect
+          className="min-w-36 flex-1"
           aria-label="Component to add"
           value={addable ? componentKey(addable) : ''}
           disabled={components.length === 0}
@@ -224,10 +228,10 @@ export function Layers() {
               {c.name}
             </option>
           ))}
-        </select>
-        <button type="button" onClick={addComponent} disabled={!root || !addable}>
+        </NativeSelect>
+        <Button variant="outline" size="sm" onClick={addComponent} disabled={!root || !addable}>
           Add component
-        </button>
+        </Button>
       </div>
       <p className="layers-help">
         Arrows select. Alt+Up and Alt+Down move. Tab nests, Shift+Tab lifts. Ctrl+G groups. Delete
@@ -276,7 +280,7 @@ export function Layers() {
                 tabIndex={row.id === tabStop ? 0 : -1}
                 data-node-id={row.id}
                 data-drop={drop?.id === row.id ? drop.position : undefined}
-                className={selected ? 'layers-row layers-row-selected' : 'layers-row'}
+                className="layers-row"
                 style={{ paddingLeft: `${(row.depth - 1) * 1 + 0.25}rem` }}
                 draggable={row.parentId !== null}
                 onClick={(event) => onClick(event, row.id)}
@@ -294,7 +298,10 @@ export function Layers() {
           })}
         </div>
       ) : (
-        <p className="layers-empty">There is no screen open.</p>
+        <Empty>
+          <EmptyTitle>There is no screen open.</EmptyTitle>
+          <EmptyDescription>Create a screen, or pick one from the list above.</EmptyDescription>
+        </Empty>
       )}
     </div>
   );

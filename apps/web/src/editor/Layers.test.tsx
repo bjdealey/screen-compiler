@@ -423,6 +423,7 @@ describe('dragging', () => {
     );
     expect(screen.queryByRole('tree')).toBeNull();
     expect(within(document.body).getByText('There is no screen open.')).toBeTruthy();
+    expect(screen.getByText(/Create a screen, or pick one/)).toBeTruthy();
   });
 });
 

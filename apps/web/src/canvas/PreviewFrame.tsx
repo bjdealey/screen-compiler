@@ -7,6 +7,7 @@ import {
   type Project,
 } from '@screen-compiler/shared';
 import { useEditorState, useEditorStore } from '../editor/EditorContext.tsx';
+import { Alert } from '../ui/alert.tsx';
 import {
   createFrameController,
   type FrameController,
@@ -144,13 +145,13 @@ export function PreviewFrame({
   return (
     <div className="preview">
       {messages.length > 0 ? (
-        <div role="status" className="editor-banner editor-banner-warning">
+        <Alert variant="warning" role="status" className="preview-problems">
           <ul>
             {messages.map((m) => (
               <li key={m.key}>{m.text}</li>
             ))}
           </ul>
-        </div>
+        </Alert>
       ) : null}
       <div
         className="preview-stage"

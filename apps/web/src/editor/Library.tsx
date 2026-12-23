@@ -1,4 +1,6 @@
 import { useId, useMemo, useRef, useState } from 'react';
+import { Button } from '../ui/button.tsx';
+import { Input } from '../ui/fields.tsx';
 import { useEditorState } from './EditorContext.tsx';
 import { ComponentList } from './ComponentList.tsx';
 import { UploadDialog } from './UploadDialog.tsx';
@@ -31,22 +33,25 @@ export function Library() {
 
   return (
     <div className="library">
-      <input
-        type="search"
-        aria-label="Search the library"
-        placeholder="Search files and components"
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
-      />
-      <button
-        ref={uploadButton}
-        type="button"
-        aria-expanded={uploading}
-        aria-controls={uploading ? dialogId : undefined}
-        onClick={() => setUploading((open) => !open)}
-      >
-        Upload
-      </button>
+      <div className="library-head">
+        <Input
+          type="search"
+          aria-label="Search the library"
+          placeholder="Search files and components"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        <Button
+          ref={uploadButton}
+          variant="outline"
+          size="sm"
+          aria-expanded={uploading}
+          aria-controls={uploading ? dialogId : undefined}
+          onClick={() => setUploading((open) => !open)}
+        >
+          Upload
+        </Button>
+      </div>
       {uploading ? (
         <UploadDialog
           id={dialogId}
@@ -57,9 +62,9 @@ export function Library() {
         />
       ) : null}
       <h2>Files</h2>
-      <FileList files={shownFiles} />
+      <FileList files={shownFiles} filtered={needle !== ''} />
       <h2>Components</h2>
-      <ComponentList components={shownComponents} />
+      <ComponentList components={shownComponents} filtered={needle !== ''} />
     </div>
   );
 }

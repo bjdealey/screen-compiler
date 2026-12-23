@@ -199,6 +199,20 @@ describe('diagnostics', () => {
   });
 });
 
+test('Download is the one primary button, and a failure is an error Alert', async () => {
+  setup();
+  await openAndWait();
+  const primary = within(dialog())
+    .getAllByRole('button')
+    .filter((b) => b.classList.contains('bg-primary'));
+  expect(primary.map((b) => b.textContent)).toEqual(['Download']);
+
+  writeText.mockRejectedValue(new DOMException('no', 'NotAllowedError'));
+  fireEvent.click(button('Copy'));
+  const alert = await within(dialog()).findByRole('alert');
+  expect(alert.classList).toContain('text-destructive-foreground');
+});
+
 describe('download and copy', () => {
   test('Download saves the code as <ScreenName>.tsx', async () => {
     setup();

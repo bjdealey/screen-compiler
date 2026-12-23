@@ -1,0 +1,114 @@
+/*
+ * The editor's look: coss ui's neutral light theme (cosscom/ui at 30e2d2b, MIT, see LICENSE), with
+ * the overrides spec/SPEC-editor-design.md lists. Only main.tsx imports this file: nothing here
+ * may reach /preview.html, which renders the owner's components. coss tokens the editor has no use
+ * for (charts, code, the sidebar's accents) are left out.
+ */
+@import 'tailwindcss' source('..');
+/* Below Tailwind's utilities, so a coss class wins over a rule in editor.css. */
+@import '../editor/editor.css' layer(components);
+
+@source not '../preview';
+@source not '../**/*.test.*';
+
+/* Light only. Without this, `dark:` classes would follow the operating system's setting. */
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-selection: var(--selection);
+  --color-selection-muted: var(--selection-muted);
+  --color-selection-foreground: var(--selection-foreground);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+}
+
+:root {
+  color-scheme: light;
+  --radius: 0.625rem;
+  --background: var(--color-white);
+  --foreground: var(--color-neutral-800);
+  --card: var(--color-white);
+  --card-foreground: var(--color-neutral-800);
+  --popover: var(--color-white);
+  --popover-foreground: var(--color-neutral-800);
+  --primary: var(--color-neutral-800);
+  --primary-foreground: var(--color-neutral-50);
+  --secondary: --alpha(var(--color-black) / 4%);
+  --secondary-foreground: var(--color-neutral-800);
+  --muted: --alpha(var(--color-black) / 4%);
+  --muted-foreground: color-mix(in srgb, var(--color-neutral-500) 90%, var(--color-black));
+  --accent: --alpha(var(--color-black) / 4%);
+  --accent-foreground: var(--color-neutral-800);
+  --destructive: var(--color-red-600); /* coss: red-500, 3.81:1 */
+  --destructive-foreground: var(--color-red-700);
+  --info: var(--color-blue-500);
+  --info-foreground: var(--color-blue-700);
+  --success: var(--color-emerald-500);
+  --success-foreground: var(--color-emerald-700);
+  --warning: var(--color-amber-500);
+  --warning-foreground: var(--color-amber-700);
+  --border: --alpha(var(--color-black) / 8%);
+  --shadow: --alpha(var(--color-black) / 12%); /* not coss: under a floating panel */
+  --backdrop: --alpha(var(--color-black) / 40%); /* not coss: behind a modal dialog */
+  --input: var(--color-neutral-500); /* coss: 10% black, 1.25:1 */
+  --ring: var(--color-blue-600); /* coss: neutral-400, 2.58:1 */
+  /* Not coss: blue means "selected" everywhere in the editor. */
+  --selection: var(--color-blue-600);
+  --selection-muted: var(--color-blue-100);
+  --selection-foreground: var(--color-blue-800);
+  --sidebar: var(--color-neutral-50);
+  --sidebar-foreground: color-mix(in srgb, var(--color-neutral-800) 64%, var(--sidebar));
+  --sidebar-border: --alpha(var(--color-black) / 6%);
+}
+
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--border);
+  }
+
+  body {
+    background: var(--background);
+    color: var(--foreground);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    transition-duration: 0s !important;
+    animation-duration: 0s !important;
+  }
+}

@@ -68,6 +68,12 @@ describe('list and switch', () => {
   });
 });
 
+test('a name that is cut short is whole in its title', () => {
+  const long = 'A screen with a name much longer than the panel is wide';
+  setup([long, 'Home']);
+  expect(screen.getByRole('button', { name: long }).title).toBe(long);
+});
+
 describe('create', () => {
   test('adds a uniquely named phone-sized screen with an empty column root, and opens it', () => {
     const store = setup(['Screen 1', 'Screen 2']);

@@ -157,6 +157,38 @@ describe('the frame size', () => {
   });
 });
 
+describe('the selected style', () => {
+  const button = (name: string | RegExp) => page.getByRole('button', { name });
+
+  test('goes with aria-pressed, on the matching size and on Clean preview', () => {
+    setup();
+    const pressed = () =>
+      page
+        .getAllByRole('button')
+        .filter((b) => b.getAttribute('aria-pressed') === 'true')
+        .map((b) => b.textContent);
+    expect(pressed()).toEqual(['Phone 390 × 844']);
+    fireEvent.click(button(/^Tablet/));
+    fireEvent.click(button('Clean preview'));
+    expect(pressed()).toEqual(['Tablet 768 × 1024', 'Clean preview']);
+    for (const name of [/^Phone/, /^Tablet/, /^Desktop/, 'Clean preview']) {
+      expect(button(name).classList).toContain('aria-pressed:bg-selection-muted');
+    }
+  });
+
+  test('the zoom slider keeps its name, its 5% step and its spoken value', () => {
+    setup();
+    const zoom = page.getByRole<HTMLInputElement>('slider', { name: 'Zoom' });
+    expect(zoom.step).toBe('5');
+    expect(zoom.getAttribute('aria-valuetext')).toBe('100%');
+  });
+});
+
+test('the scrolling part of the canvas can be reached with the keyboard', () => {
+  setup();
+  expect(page.getByRole('region', { name: 'Screen frame' }).tabIndex).toBe(0);
+});
+
 describe('the scale', () => {
   test('a frame wider than the canvas is scaled to fit, and the overlay uses the same scale', () => {
     const store = setup();

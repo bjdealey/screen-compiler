@@ -165,6 +165,11 @@ describe('PreviewFrame', () => {
     tell(target, { type: 'loadError', protocol: 1, path: 'src/A.tsx', message: 'bad import' });
     expect(screen.getByText('boom')).toBeTruthy();
     expect(screen.getByText("src/A.tsx didn't load: bad import")).toBeTruthy();
+    // They are in a warning banner that doesn't interrupt.
+    const banner = screen.getByRole('status');
+    expect(banner.dataset.slot).toBe('alert');
+    expect(banner.classList).toContain('text-warning-foreground');
+    expect(banner.textContent).toContain('boom');
     act(() => store.setAnalysis(analysis()));
     expect(screen.queryByText('boom')).toBeNull();
   });

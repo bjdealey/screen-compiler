@@ -4,6 +4,7 @@ import { App } from './App.tsx';
 import { EditorErrorBoundary } from './editor/EditorErrorBoundary.tsx';
 import { createPersistence } from './project/persistence.ts';
 import { initSentry } from './sentry.ts';
+import './ui/theme.css';
 
 initSentry();
 

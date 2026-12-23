@@ -3,6 +3,8 @@ import type { Diagnostic, ExportResponse } from '@screen-compiler/shared';
 import { exportScreen, type ExportResult } from '../api/client.ts';
 import { saveTextFile } from '../project/projectFileActions.ts';
 import { reportError } from '../sentry.ts';
+import { Alert } from '../ui/alert.tsx';
+import { Button } from '../ui/button.tsx';
 import { useEditorState, useEditorStore, useReadOnly } from './EditorContext.tsx';
 
 const OUTDATED_MESSAGE = 'This editor is out of date. Reload the page to keep working.';
@@ -12,15 +14,15 @@ export function ExportButton({ ref, onClick }: { ref: Ref<HTMLButtonElement>; on
   const hasScreen = useEditorState((s) => s.currentScreenId !== null);
   const readOnly = useReadOnly();
   return (
-    <button
+    <Button
       ref={ref}
-      type="button"
+      size="sm"
       aria-haspopup="dialog"
       disabled={readOnly || !hasScreen}
       onClick={onClick}
     >
       Export
-    </button>
+    </Button>
   );
 }
 
@@ -82,14 +84,10 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
         ) : null}
         {/* Always mounted, so a change of text is announced. */}
         <p role="status">{statusText(result, outcome)}</p>
-        {problem !== null ? (
-          <p role="alert" className="export-error">
-            {problem}
-          </p>
-        ) : null}
-        <button type="button" onClick={onClose}>
+        {problem !== null ? <Alert variant="error">{problem}</Alert> : null}
+        <Button variant="outline" size="sm" onClick={onClose}>
           Close
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -154,12 +152,14 @@ function ExportedFile({
       <pre role="region" aria-label="Exported code" tabIndex={0} className="export-code">
         <code>{file.code}</code>
       </pre>
-      <button type="button" onClick={download}>
-        Download
-      </button>
-      <button type="button" onClick={() => void copy()}>
-        Copy
-      </button>
+      <div className="export-actions">
+        <Button size="sm" onClick={download}>
+          Download
+        </Button>
+        <Button variant="outline" size="sm" onClick={() => void copy()}>
+          Copy
+        </Button>
+      </div>
     </>
   );
 }

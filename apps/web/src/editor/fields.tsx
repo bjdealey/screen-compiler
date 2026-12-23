@@ -1,4 +1,5 @@
 import { useId, useState, type ReactNode } from 'react';
+import { Checkbox, Input, NativeSelect } from '../ui/fields.tsx';
 
 /** A labelled row: the label, the control, and the error under it. */
 export function Field({
@@ -92,7 +93,7 @@ export function NumberField({
 
   return (
     <Field label={label} htmlFor={id} hint={hint} error={error}>
-      <input
+      <Input
         id={id}
         type="number"
         inputMode="decimal"
@@ -128,7 +129,7 @@ export function TextField({
   const id = useId();
   return (
     <Field label={label} htmlFor={id} hint={hint}>
-      <input id={id} type="text" value={value} onChange={(e) => onChange(e.target.value)} />
+      <Input id={id} type="text" value={value} onChange={(e) => onChange(e.target.value)} />
     </Field>
   );
 }
@@ -147,12 +148,7 @@ export function CheckboxField({
   const id = useId();
   return (
     <div className="inspector-field inspector-check">
-      <input
-        id={id}
-        type="checkbox"
-        checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
-      />
+      <Checkbox id={id} checked={checked} onCheckedChange={(next) => onChange(next)} />
       <label htmlFor={id}>{label}</label>
       {hint}
     </div>
@@ -176,13 +172,13 @@ export function SelectField({
   const id = useId();
   return (
     <Field label={label} htmlFor={id} hint={hint}>
-      <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
+      <NativeSelect id={id} value={value} onChange={(e) => onChange(e.target.value)}>
         {options.map((o) => (
           <option key={o.value} value={o.value} disabled={o.disabled}>
             {o.label}
           </option>
         ))}
-      </select>
+      </NativeSelect>
     </Field>
   );
 }

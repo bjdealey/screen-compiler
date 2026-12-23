@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -137,6 +137,69 @@ describe('the preview bundle', () => {
       const result = bundleSize.check(dist);
       expect(result.lines.some((line) => /preview.*kB gzipped/.test(line))).toBe(true);
       expect(result.ok, result.lines.join('\n')).toBe(true);
+    });
+  }, 60_000);
+
+  it('holds nothing of the editor’s design: no stylesheet, no src/ui, no Base UI', async () => {
+    const chunks = await buildWeb();
+    const DESIGN = /[\\/]src[\\/]ui[\\/]|[\\/]@base-ui[\\/]|[\\/]tailwind-merge[\\/]/;
+    const idsOf = (name: string) => {
+      const entry = chunks.find((c) => c.isEntry && c.name === name);
+      expect(entry, `a chunk for the ${name} entry`).toBeDefined();
+      return reachableFrom(entry!, chunks).flatMap((c) => c.moduleIds);
+    };
+    expect(idsOf('preview').filter((id) => DESIGN.test(id))).toEqual([]);
+    // The matcher can see the design: the editor holds it.
+    const editor = idsOf('main');
+    expect(editor.some((id) => /[\\/]src[\\/]ui[\\/]button\.tsx/.test(id))).toBe(true);
+    expect(editor.some((id) => /[\\/]@base-ui[\\/]/.test(id))).toBe(true);
+
+    await withBuiltDist((dist) => {
+      const STYLESHEET = /<link[^>]*rel="stylesheet"/;
+      expect(readFileSync(join(dist, 'preview.html'), 'utf8')).not.toMatch(STYLESHEET);
+      expect(readFileSync(join(dist, 'index.html'), 'utf8')).toMatch(STYLESHEET);
+      const manifest = JSON.parse(
+        readFileSync(join(dist, '.vite/manifest.json'), 'utf8'),
+      ) as Record<string, { css?: string[] }>;
+      expect(manifest['preview.html']?.css ?? []).toEqual([]);
+    });
+  }, 60_000);
+
+  it('ships the design’s tokens, with editor.css below Tailwind’s utilities', async () => {
+    await withBuiltDist((dist) => {
+      const css = readdirSync(join(dist, 'assets'))
+        .filter((file) => file.endsWith('.css'))
+        .map((file) => readFileSync(join(dist, 'assets', file), 'utf8'))
+        .join('\n');
+      // The order of the layers is the order they are first named in.
+      const names = [...css.matchAll(/@layer ([\w-, ]+)/g)].flatMap((m) => m[1]!.split(/, ?/));
+      expect([...new Set(names)].filter((n) => n !== 'properties')).toEqual([
+        'theme',
+        'base',
+        'components',
+        'utilities',
+      ]);
+      const components = css.indexOf('@layer components{');
+      const utilities = css.indexOf('@layer utilities{');
+      expect(components).toBeGreaterThan(-1);
+      expect(css.indexOf('.editor-header')).toBeGreaterThan(components);
+      expect(css.lastIndexOf('.editor-header')).toBeLessThan(utilities);
+      // The overrides of coss's tokens, and its corners in place of Tailwind's.
+      expect(css).toContain('--input:var(--color-neutral-500)');
+      expect(css).toContain('--ring:var(--color-blue-600)');
+      expect(css).toContain('--destructive:var(--color-red-600)');
+      expect(css).toMatch(/\.rounded-lg\{border-radius:var\(--radius\)\}/);
+      expect(css).toMatch(/@media \(prefers-reduced-motion:reduce\)\{[^}]*transition-duration:0s/);
+    });
+  }, 60_000);
+
+  // The design's own limit, inside the 250 kB budget (spec/SPEC-editor-design.md).
+  it('leaves the editor’s initial JS at or under 215 kB gzipped', async () => {
+    await withBuiltDist((dist) => {
+      const line = bundleSize.check(dist).lines.find((l) => l.includes('editor (/)'));
+      const size = Number(/([\d.]+) kB gzipped/.exec(line ?? '')?.[1]);
+      expect(size, line).toBeGreaterThan(0);
+      expect(size, line).toBeLessThanOrEqual(215);
     });
   }, 60_000);
 

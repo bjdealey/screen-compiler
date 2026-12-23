@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { useEditorState, useEditorStore } from '../editor/EditorContext.tsx';
+import { Alert } from '../ui/alert.tsx';
+import { Button } from '../ui/button.tsx';
+import { Input, Range } from '../ui/fields.tsx';
 import { DragDrop } from './DragDrop.tsx';
 import type { FrameController } from './frameController.ts';
 import { Overlay } from './Overlay.tsx';
@@ -29,6 +32,10 @@ function useContentWidth(target: RefObject<HTMLElement | null>): number {
   }, [target]);
   return width;
 }
+
+/** On a button with `aria-pressed`: blue means selected. */
+const PRESSED =
+  'aria-pressed:border-selection aria-pressed:bg-selection-muted aria-pressed:text-selection-foreground';
 
 const sameFrame = (a: FrameSize, b: FrameSize) => a.width === b.width && a.height === b.height;
 
@@ -64,7 +71,8 @@ function FrameSizeForm({ screenId, frame }: { screenId: string; frame: FrameSize
       <form onSubmit={submit} aria-label="Custom frame size">
         <label>
           Width
-          <input
+          <Input
+            className="w-18"
             type="number"
             inputMode="numeric"
             value={width}
@@ -73,19 +81,22 @@ function FrameSizeForm({ screenId, frame }: { screenId: string; frame: FrameSize
         </label>
         <label>
           Height
-          <input
+          <Input
+            className="w-18"
             type="number"
             inputMode="numeric"
             value={height}
             onChange={(e) => setHeight(e.target.value)}
           />
         </label>
-        <button type="submit">Set size</button>
+        <Button type="submit" size="sm">
+          Set size
+        </Button>
       </form>
       {problem ? (
-        <p role="alert" className="canvas-problem">
+        <Alert variant="error" className="canvas-problem">
           {problem}
-        </p>
+        </Alert>
       ) : null}
     </>
   );
@@ -113,9 +124,11 @@ export function Canvas() {
       <div className="canvas-toolbar" role="toolbar" aria-label="Canvas controls">
         <div className="canvas-presets" role="group" aria-label="Frame size">
           {FRAME_PRESETS.map((preset) => (
-            <button
+            <Button
               key={preset.name}
-              type="button"
+              variant="outline"
+              size="sm"
+              className={PRESSED}
               disabled={!screen}
               aria-pressed={screen ? sameFrame(screen.frame, preset.frame) : false}
               onClick={() => {
@@ -123,14 +136,13 @@ export function Canvas() {
               }}
             >
               {preset.name} {preset.frame.width} × {preset.frame.height}
-            </button>
+            </Button>
           ))}
         </div>
         {screen ? <FrameSizeForm screenId={screen.id} frame={screen.frame} /> : null}
         <label>
           Zoom
-          <input
-            type="range"
+          <Range
             min={MIN_ZOOM}
             max={MAX_ZOOM}
             step={5}
@@ -139,18 +151,25 @@ export function Canvas() {
             value={zoom}
             onChange={(e) => setZoom(clampZoom(Number(e.target.value)))}
           />
-          <span>{zoom}%</span>
+          <span className="w-9 tabular-nums">{zoom}%</span>
         </label>
-        <button type="button" aria-pressed={clean} onClick={() => setClean((on) => !on)}>
+        <Button
+          variant="outline"
+          size="sm"
+          className={PRESSED}
+          aria-pressed={clean}
+          onClick={() => setClean((on) => !on)}
+        >
           Clean preview
-        </button>
+        </Button>
       </div>
       {dropProblem ? (
-        <p role="alert" className="canvas-problem">
+        <Alert variant="error" className="canvas-problem w-auto">
           {dropProblem}
-        </p>
+        </Alert>
       ) : null}
-      <div ref={area} className="canvas-area">
+      {/* A tab stop, so that the arrow keys can scroll it. */}
+      <div ref={area} className="canvas-area" role="region" aria-label="Screen frame" tabIndex={0}>
         <PreviewFrame
           mode={clean ? 'clean' : 'edit'}
           scale={scale}

@@ -8,6 +8,8 @@ import {
   type PathAlias,
   type ProjectSettings,
 } from '@screen-compiler/shared';
+import { Button } from '../ui/button.tsx';
+import { Input, NativeSelect, Radio } from '../ui/fields.tsx';
 import { useEditorState, useEditorStore } from './EditorContext.tsx';
 
 /** The first problem a schema finds in `value`, as a sentence fragment, or null. */
@@ -71,11 +73,11 @@ function TextSetting({
   const error = draft === null ? null : validate(draft);
   return (
     <Field label={label} hint={hint} error={error} id={id}>
-      <input
+      <Input
         id={id}
         type="text"
         value={text}
-        aria-invalid={error !== null}
+        aria-invalid={error !== null || undefined}
         aria-describedby={
           [hint ? `${id}-hint` : '', error ? `${id}-error` : ''].filter(Boolean).join(' ') ||
           undefined
@@ -130,32 +132,35 @@ function AliasesSetting({
         const error = problems[i] ?? null;
         return (
           <div key={i} className="settings-alias">
-            <input
+            <Input
+              className="w-auto min-w-24 flex-1"
               aria-label={`Alias ${i + 1} prefix`}
               type="text"
               value={row.prefix}
-              aria-invalid={error !== null}
+              aria-invalid={error !== null || undefined}
               onChange={(e) =>
                 edit(rows.map((r, j) => (j === i ? { ...r, prefix: e.target.value } : r)))
               }
             />
             <span aria-hidden="true">→</span>
-            <input
+            <Input
+              className="w-auto min-w-24 flex-1"
               aria-label={`Alias ${i + 1} folder`}
               type="text"
               value={row.target}
-              aria-invalid={error !== null}
+              aria-invalid={error !== null || undefined}
               onChange={(e) =>
                 edit(rows.map((r, j) => (j === i ? { ...r, target: e.target.value } : r)))
               }
             />
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="xs"
               aria-label={`Remove alias ${i + 1}`}
               onClick={() => edit(rows.filter((_, j) => j !== i))}
             >
               Remove
-            </button>
+            </Button>
             {error ? (
               <small role="alert" className="settings-error">
                 Alias {i + 1}: {error}
@@ -164,9 +169,14 @@ function AliasesSetting({
           </div>
         );
       })}
-      <button type="button" onClick={() => setDraft([...rows, { prefix: '', target: '' }])}>
+      <Button
+        variant="outline"
+        size="sm"
+        className="justify-self-start"
+        onClick={() => setDraft([...rows, { prefix: '', target: '' }])}
+      >
         Add alias
-      </button>
+      </Button>
       <small>A prefix and a folder both end in "/", such as "@/" and "src/".</small>
     </fieldset>
   );
@@ -198,22 +208,16 @@ function GlobalStylesSetting({
   return (
     <fieldset className="settings-group">
       <legend>Global stylesheets</legend>
-      <label>
-        <input
-          type="radio"
-          name={name}
-          checked={value === 'auto'}
-          onChange={() => onSave('auto')}
-        />{' '}
+      <label className="settings-choice">
+        <Radio name={name} checked={value === 'auto'} onChange={() => onSave('auto')} />
         Auto
       </label>
-      <label>
-        <input
-          type="radio"
+      <label className="settings-choice">
+        <Radio
           name={name}
           checked={value !== 'auto'}
           onChange={() => onSave(value === 'auto' ? automatic : value)}
-        />{' '}
+        />
         Choose files
       </label>
       {value === 'auto' ? (
@@ -225,34 +229,37 @@ function GlobalStylesSetting({
             {chosen.map((path, i) => (
               <li key={path}>
                 <span>{path}</span>
-                <button
-                  type="button"
+                <Button
+                  variant="ghost"
+                  size="xs"
                   aria-label={`Move ${path} up`}
                   disabled={i === 0}
                   onClick={() => move(i, i - 1)}
                 >
                   Up
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="xs"
                   aria-label={`Move ${path} down`}
                   disabled={i === chosen.length - 1}
                   onClick={() => move(i, i + 1)}
                 >
                   Down
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="xs"
                   aria-label={`Remove ${path}`}
                   onClick={() => onSave(chosen.filter((p) => p !== path))}
                 >
                   Remove
-                </button>
+                </Button>
               </li>
             ))}
           </ol>
           {available.length > 0 ? (
-            <select
+            <NativeSelect
               aria-label="Add a stylesheet"
               value=""
               onChange={(e) => {
@@ -265,7 +272,7 @@ function GlobalStylesSetting({
                   {path}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           ) : null}
         </>
       )}
@@ -319,7 +326,7 @@ export function Settings() {
         error={null}
         id={tailwindId}
       >
-        <select
+        <NativeSelect
           id={tailwindId}
           value={settings.tailwind}
           onChange={(e) => save({ tailwind: e.target.value as ProjectSettings['tailwind'] })}
@@ -327,7 +334,7 @@ export function Settings() {
           <option value="auto">Auto</option>
           <option value="on">On</option>
           <option value="off">Off</option>
-        </select>
+        </NativeSelect>
       </Field>
       <GlobalStylesSetting
         value={settings.globalStyles}

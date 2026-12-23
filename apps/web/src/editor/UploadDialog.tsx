@@ -17,6 +17,9 @@ import {
   type SkippedFile,
 } from '../project/uploads.ts';
 import { reportError } from '../sentry.ts';
+import { Alert } from '../ui/alert.tsx';
+import { Button } from '../ui/button.tsx';
+import { Input, Textarea } from '../ui/fields.tsx';
 import { useEditorState, useEditorStore } from './EditorContext.tsx';
 
 interface Outcome {
@@ -119,46 +122,51 @@ export function UploadDialog({ id: dialogId, onClose }: { id?: string; onClose: 
       onKeyDown={closeOnEscape}
     >
       <h3 id={`${id}-title`}>Add files to the project</h3>
-      <label htmlFor={`${id}-target`}>Target folder</label>
-      <input
-        ref={targetRef}
-        id={`${id}-target`}
-        value={targetDir}
-        spellCheck={false}
-        onChange={(event) => setTargetDir(event.target.value)}
-      />
+      <div className="upload-field">
+        <label htmlFor={`${id}-target`}>Target folder</label>
+        <Input
+          ref={targetRef}
+          id={`${id}-target`}
+          value={targetDir}
+          spellCheck={false}
+          onChange={(event) => setTargetDir(event.target.value)}
+        />
+      </div>
 
-      <label>
+      <label className="upload-field">
         Upload a folder
-        <input
+        <Input
           type="file"
           // webkitdirectory isn't in React's types; the browser reads it as a plain attribute.
           {...{ webkitdirectory: '' }}
           onChange={(event) => void upload(event)}
         />
       </label>
-      <label>
+      <label className="upload-field">
         Upload files
-        <input type="file" multiple onChange={(event) => void upload(event)} />
+        <Input type="file" multiple onChange={(event) => void upload(event)} />
       </label>
 
-      <form onSubmit={addPasted}>
+      <form className="upload-field" onSubmit={addPasted}>
         <label htmlFor={`${id}-path`}>Path for pasted source</label>
-        <input
+        <Input
           id={`${id}-path`}
           value={pastePath}
           spellCheck={false}
           onChange={(event) => setPastePath(event.target.value)}
         />
         <label htmlFor={`${id}-source`}>Pasted source</label>
-        <textarea
+        <Textarea
+          className="font-mono"
           id={`${id}-source`}
           rows={8}
           spellCheck={false}
           value={pasteText}
           onChange={(event) => setPasteText(event.target.value)}
         />
-        <button type="submit">Add pasted file</button>
+        <Button type="submit" variant="outline" size="sm">
+          Add pasted file
+        </Button>
       </form>
 
       <div
@@ -175,14 +183,14 @@ export function UploadDialog({ id: dialogId, onClose }: { id?: string; onClose: 
             : ''}
         </p>
         {outcome !== null && outcome.errors.length > 0 ? (
-          <div role="alert">
+          <Alert variant="error">
             <p>Nothing was added.</p>
             <ul>
               {outcome.errors.map((error, i) => (
                 <li key={i}>{error}</li>
               ))}
             </ul>
-          </div>
+          </Alert>
         ) : null}
         {outcome !== null && outcome.skipped.length > 0 ? (
           <div>
@@ -198,9 +206,9 @@ export function UploadDialog({ id: dialogId, onClose }: { id?: string; onClose: 
         ) : null}
       </div>
 
-      <button type="button" onClick={onClose}>
+      <Button variant="outline" size="sm" onClick={onClose}>
         Close
-      </button>
+      </Button>
     </div>
   );
 }

@@ -427,6 +427,35 @@
   flex-basis: 100%;
 }
 
+.upload-dialog {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.upload-dialog h3 {
+  font-weight: 600;
+}
+.upload-field {
+  display: grid;
+  gap: 0.25rem;
+}
+.upload-field > button {
+  justify-self: start;
+}
+.upload-result {
+  overflow-wrap: anywhere;
+}
+.upload-result ul {
+  padding-left: 1.25rem;
+  list-style: disc;
+}
+.upload-dialog > button {
+  justify-self: end;
+}
+
 .export-backdrop {
   position: fixed;
   inset: 0;
@@ -434,49 +463,60 @@
   display: grid;
   place-items: center;
   padding: 1rem;
-  background: rgba(24, 24, 27, 0.5);
-  font-family: system-ui, sans-serif;
+  background: var(--backdrop);
 }
 .export-dialog {
-  box-sizing: border-box;
+  display: grid;
+  gap: 0.75rem;
   width: min(48rem, 100%);
   max-height: 100%;
   overflow: auto;
   padding: 1rem;
-  background: #fff;
-  border-radius: 0.25rem;
+  background: var(--popover);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  box-shadow: 0 8px 24px var(--shadow);
+  outline: none;
+  font-size: 0.8125rem;
 }
 .export-dialog h2 {
-  margin: 0 0 0.5rem;
-  font-size: 1.125rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
 }
 .export-dialog h3 {
-  margin: 0.5rem 0 0.25rem;
-  font-size: 0.875rem;
+  font-weight: 600;
 }
-.export-dialog button {
-  margin-right: 0.5rem;
+.export-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+.export-dialog > button {
+  justify-self: end;
 }
 .export-diagnostics {
   max-height: 10rem;
   overflow: auto;
-  margin: 0;
-  padding-left: 1.5rem;
-  font-size: 0.8125rem;
-  white-space: pre-wrap;
+  padding-left: 1.25rem;
+  list-style: disc;
   overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
-.export-diagnostics [data-severity='error'],
-.export-error {
-  color: #991b1b;
+.export-diagnostics [data-severity='error'] {
+  color: var(--destructive-foreground);
 }
 .export-diagnostics [data-severity='warning'] {
-  color: #92400e;
+  color: var(--warning-foreground);
 }
 .export-code {
   max-height: 24rem;
   overflow: auto;
   padding: 0.75rem;
-  background: #f4f4f5;
-  font-size: 0.8125rem;
+  background: var(--sidebar);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-size: 0.75rem;
+}
+.export-code:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
 }

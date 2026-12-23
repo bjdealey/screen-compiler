@@ -6,6 +6,7 @@ import type {
   NodeId,
 } from '@screen-compiler/shared';
 import type { EditorState } from '../project/store.ts';
+import { Empty, EmptyDescription, EmptyTitle } from '../ui/empty.tsx';
 import { useEditorState, useEditorStore } from './EditorContext.tsx';
 import { CheckboxField, TextField } from './fields.tsx';
 import { GroupSettings } from './GroupSettings.tsx';
@@ -46,11 +47,18 @@ export function Inspector() {
 
   if (!node) {
     return (
-      <p className="inspector-empty">
-        {selected > 1
-          ? `${selected} nodes are selected. Select one to edit it.`
-          : 'Select a component or group on the canvas or in the layers to edit it.'}
-      </p>
+      <Empty>
+        <EmptyTitle>
+          {selected > 1
+            ? `${selected} nodes are selected.`
+            : 'Select a component or group on the canvas or in the layers to edit it.'}
+        </EmptyTitle>
+        <EmptyDescription>
+          {selected > 1
+            ? 'Select one to edit it.'
+            : 'Pick a layer to see its props or its layout here.'}
+        </EmptyDescription>
+      </Empty>
     );
   }
   // The key restarts half-typed text when the selection moves to another node.

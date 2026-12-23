@@ -1,5 +1,7 @@
 import { useId, useState, type ReactNode } from 'react';
 import type { JsonValue, PropSpec, PropValue } from '@screen-compiler/shared';
+import { Button } from '../ui/button.tsx';
+import { Textarea } from '../ui/fields.tsx';
 import { CheckboxField, Field, NumberField, SelectField, TextField } from './fields.tsx';
 
 export interface PropControlProps {
@@ -39,14 +41,15 @@ export function PropControl(props: PropControlProps) {
         <>
           <Control {...props} label={label} notes={notes} />
           {!spec.required && value !== undefined ? (
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="xs"
               className="inspector-unset"
               aria-label={`Unset ${spec.name}`}
               onClick={() => onChange(null)}
             >
               Unset
-            </button>
+            </Button>
           ) : null}
         </>
       ) : (
@@ -180,7 +183,8 @@ function JsonField({
 
   return (
     <Field label={label} htmlFor={id} hint={hint} error={error}>
-      <textarea
+      <Textarea
+        className="font-mono"
         id={id}
         rows={5}
         spellCheck={false}

@@ -106,6 +106,7 @@ describe('with nothing selected', () => {
   test('asks for a selection', () => {
     const store = setup();
     expect(screen.getByText(/select a component or group/i)).toBeTruthy();
+    expect(screen.getByText(/pick a layer/i)).toBeTruthy();
     placeCard(store);
     act(() => store.select([]));
     expect(screen.queryByRole('heading')).toBeNull();
@@ -129,7 +130,7 @@ describe('an instance', () => {
     expect((screen.getByLabelText(/^title/) as HTMLInputElement).type).toBe('text');
     expect((screen.getByLabelText('badge') as HTMLInputElement).type).toBe('text');
     expect((screen.getByLabelText('count') as HTMLInputElement).type).toBe('number');
-    expect((screen.getByLabelText('open') as HTMLInputElement).type).toBe('checkbox');
+    expect(screen.getByRole('checkbox', { name: 'open' })).toBeTruthy();
     expect(screen.getByLabelText('size').tagName).toBe('SELECT');
     expect(screen.getByLabelText('style').tagName).toBe('TEXTAREA');
   });
@@ -222,11 +223,11 @@ describe('editing props', () => {
     const store = setup();
     const id = placeCard(store);
     act(() => {
-      fireEvent.click(screen.getByLabelText('open'));
+      fireEvent.click(screen.getByRole('checkbox', { name: 'open' }));
     });
     expect(instanceOf(store, id).props.open).toEqual({ kind: 'boolean', value: true });
     act(() => {
-      fireEvent.click(screen.getByLabelText('open'));
+      fireEvent.click(screen.getByRole('checkbox', { name: 'open' }));
     });
     expect(instanceOf(store, id).props.open).toEqual({ kind: 'boolean', value: false });
   });
@@ -254,7 +255,10 @@ describe('editing props', () => {
     expect(instanceOf(store, id).props.style).toEqual({ kind: 'json', value: { a: 1 } });
     expect(screen.getByRole('alert').textContent).toMatch(/isn't valid json/i);
     expect((screen.getByLabelText('style') as HTMLTextAreaElement).value).toBe('{"a": ');
-    expect(screen.getByLabelText('style').getAttribute('aria-invalid')).toBe('true');
+    const field = screen.getByLabelText('style');
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    const error = document.getElementById(field.getAttribute('aria-describedby')!);
+    expect(error).toBe(screen.getByRole('alert'));
     type('style', '[1, 2]');
     expect(instanceOf(store, id).props.style).toEqual({ kind: 'json', value: [1, 2] });
     expect(screen.queryByRole('alert')).toBeNull();
@@ -306,7 +310,7 @@ describe('editing props', () => {
     const store = setup();
     const id = placeCard(store);
     act(() => {
-      fireEvent.click(screen.getByLabelText('Grow to fill the space'));
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Grow to fill the space' }));
     });
     expect(instanceOf(store, id).grow).toBe(true);
   });
@@ -318,7 +322,7 @@ describe('editing props', () => {
     expect(screen.getByText(/isn't in the project's files/)).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Card' })).toBeTruthy();
     expect(screen.queryByLabelText(/^title/)).toBeNull();
-    expect(screen.getByLabelText('Grow to fill the space')).toBeTruthy();
+    expect(screen.getByRole('checkbox', { name: 'Grow to fill the space' })).toBeTruthy();
     expect(instanceOf(store, id)).toBeTruthy();
   });
 });
@@ -340,7 +344,7 @@ describe('a group', () => {
     expect(options('Justify')).toEqual(['start', 'center', 'end', 'space-between']);
     expect((screen.getByLabelText('Gap (px)') as HTMLInputElement).type).toBe('number');
     expect((screen.getByLabelText('Padding (px)') as HTMLInputElement).type).toBe('number');
-    expect((screen.getByLabelText('Wrap') as HTMLInputElement).type).toBe('checkbox');
+    expect(screen.getByRole('checkbox', { name: 'Wrap' })).toBeTruthy();
   });
 
   test('edits reach the store', () => {
@@ -351,8 +355,8 @@ describe('a group', () => {
     type('Align', 'center');
     type('Justify', 'space-between');
     act(() => {
-      fireEvent.click(screen.getByLabelText('Wrap'));
-      fireEvent.click(screen.getByLabelText('Grow to fill the space'));
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Wrap' }));
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Grow to fill the space' }));
     });
     expect(rootOf(store)).toMatchObject({
       direction: 'row',

@@ -57,7 +57,7 @@ const response: AnalyzeResponse = {
       imports: {
         react: { kind: 'react', module: 'react' },
         './Button.css': { kind: 'file', path: 'src/components/Button.css' },
-        lodash: { kind: 'external' },
+        lodash: { kind: 'external', missing: 'package' },
       },
     },
   ],
@@ -80,7 +80,7 @@ const response: AnalyzeResponse = {
 describe('contract constants', () => {
   it('names the header and version', () => {
     expect(CONTRACT_HEADER).toBe('X-Screen-Compiler-Contract');
-    expect(CONTRACT_VERSION).toBe(1);
+    expect(CONTRACT_VERSION).toBe(2);
   });
 });
 
@@ -110,7 +110,15 @@ describe('analysis schemas', () => {
   it('validates resolved imports', () => {
     expect(resolvedImportSchema.safeParse({ kind: 'react', module: 'vue' }).success).toBe(false);
     expect(resolvedImportSchema.safeParse({ kind: 'file', path: '../x' }).success).toBe(false);
-    expect(resolvedImportSchema.safeParse({ kind: 'external' }).success).toBe(true);
+    expect(resolvedImportSchema.safeParse({ kind: 'external', missing: 'file' }).success).toBe(
+      true,
+    );
+  });
+
+  it('takes only the packages on the list', () => {
+    const parse = (name: string) => resolvedImportSchema.safeParse({ kind: 'package', name });
+    expect(parse('clsx').success).toBe(true);
+    expect(parse('left-pad').success).toBe(false);
   });
 
   it('validates compiled modules and styles', () => {

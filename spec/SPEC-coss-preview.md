@@ -105,8 +105,9 @@ unstyled.
   your app has its own Tailwind stylesheet, upload that instead."
 - The same offer appears on its own, as **Add coss's theme**, when the project already holds a file
   whose text is identical to the editor's copy of a coss `ui` file, but no Tailwind stylesheet.
-- The file is coss's stylesheet from the pinned commit, light and dark tokens included, without its
-  `@source` lines and without the font lines that refer to themselves.
+- The file is the part of coss's stylesheet that its components use, from the pinned commit, light and
+  dark tokens included: without its `@source` lines, the font lines that refer to themselves and the
+  rules for its documentation, and with the page colours that coss's site sets in its markup.
 - It's added as `index.css` in the folder that `@/` points to. If that path is taken, it's added as
   `coss.css` there; if both are taken, the theme isn't offered.
 - If the project's global stylesheets are a chosen list, the theme is added to the end of that list

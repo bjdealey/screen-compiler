@@ -12,6 +12,9 @@ test-results/
 # Written by fixtures/app/build.mjs from fixtures/components and fixtures/screens
 fixtures/app/src/components/
 fixtures/app/src/screens/
+fixtures/app/coss/src/*
+!fixtures/app/coss/src/main.tsx
+!fixtures/app/coss/src/app.css
 
 # Secrets: only the example file is committed
 .env*

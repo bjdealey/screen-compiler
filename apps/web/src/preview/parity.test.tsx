@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { screenSchema, type GroupNode, type Screen } from '@screen-compiler/shared';
 import { describe, expect, it } from 'vitest';
-import { parityOf } from './parityHarness.ts';
+import { cossFixture } from '../../../../fixtures/coss/fixture.ts';
+import { parityCheck, parityOf, renumberIds } from './parityHarness.ts';
 
 const SCREENS_DIR = path.resolve(import.meta.dirname, '../../../../fixtures/screens');
 
@@ -48,6 +49,35 @@ describe('markup parity: the compiled export renders what the clean preview rend
     expect(errors).toEqual([]);
     expect(preview).toContain('fx-chart');
     expect(exported).toBe(preview);
+  });
+});
+
+describe('markup parity of coss components', () => {
+  const { files, screen, settings } = cossFixture();
+  const cossParityOf = parityCheck({ files, assetPaths: [], aliases: settings.aliases });
+
+  it('the export renders what the clean preview renders, with the packages loaded', async () => {
+    const { errors, preview, exported, exportSource } = await cossParityOf(screen);
+    expect(errors, exportSource).toEqual([]);
+    expect(preview).toContain('What is Base UI?');
+    expect(preview).toContain('lucide');
+    expect(exported).toBe(preview);
+  });
+
+  it('finds a difference', async () => {
+    const { preview, exported } = await cossParityOf(screen, {
+      changeExport: (source) => source.replace('gap: 16', 'gap: 17'),
+    });
+    expect(exported).not.toBe(preview);
+  });
+
+  it('numbers generated ids by order, and keeps which ones are the same', () => {
+    const markup = (a: string, b: string) =>
+      `<i id="base-ui-${a}"></i><b for="${a}" id="${b}"></b>`;
+    const result = renumberIds(markup('_R_1ab_', '_R_2_'));
+    expect(result).toBe(markup('_id1_', '_id2_'));
+    expect(renumberIds(markup('_r_7_', '_r_9_'))).toBe(result);
+    expect(renumberIds(markup('_R_1_', '_R_1_'))).not.toBe(result);
   });
 });
 

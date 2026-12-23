@@ -304,8 +304,20 @@ describe('prepareUpload', () => {
 
 describe('pasted source', () => {
   test('is prefilled with <components folder>/Untitled.tsx', () => {
-    expect(defaultPastePath('src/components')).toBe('src/components/Untitled.tsx');
-    expect(defaultPastePath('src/ui/')).toBe('src/ui/Untitled.tsx');
+    expect(defaultPastePath('src/components', [])).toBe('src/components/Untitled.tsx');
+    expect(defaultPastePath('src/ui/', [])).toBe('src/ui/Untitled.tsx');
+  });
+
+  test('starts at the first free path', () => {
+    const files = ['a/Untitled.tsx', 'a/Untitled-2.tsx', 'a/Untitled-4.tsx'];
+    const path = (taken: string[]) =>
+      defaultPastePath(
+        'a',
+        taken.map((p) => ({ path: p })),
+      );
+    expect(path(files.slice(0, 1))).toBe('a/Untitled-2.tsx');
+    expect(path(files)).toBe('a/Untitled-3.tsx');
+    expect(path(['b/Untitled.tsx'])).toBe('a/Untitled.tsx');
   });
 
   test('becomes a file at the full path typed', () => {

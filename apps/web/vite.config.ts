@@ -21,6 +21,28 @@ export default defineConfig({
         main: resolve(import.meta.dirname, 'index.html'),
         preview: resolve(import.meta.dirname, 'preview.html'),
       },
+      output: {
+        codeSplitting: {
+          groups: [
+            // Both pages load React, so it stays apart from the packages below, which import it.
+            {
+              name: 'react',
+              test: /[\\/]node_modules[\\/](?:react|react-dom|scheduler)[\\/]/,
+              priority: 2,
+            },
+            // The preview loads each Base UI part on demand (src/preview/packageLoaders.ts). Without
+            // this, what the parts share becomes some hundred files of a few lines each.
+            {
+              name: 'base-ui',
+              test: /[\\/]node_modules[\\/]@(?:base-ui|floating-ui)[\\/]/,
+              priority: 1,
+              minShareCount: 2,
+              entriesAware: true,
+              entriesAwareMergeThreshold: 10_000,
+            },
+          ],
+        },
+      },
     },
   },
   define: {

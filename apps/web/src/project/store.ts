@@ -134,9 +134,10 @@ export interface EditorStore {
   putFile: (file: ProjectFile) => ActionResult;
   /**
    * Adds all the files or none, as one undo step. A file at a taken path replaces it. When the
-   * project would pass a limit, `error` has one line per problem.
+   * project would pass a limit, `error` has one line per problem. `globalStyle` is one of the files:
+   * it also joins the end of the project's global stylesheets, when those are a chosen list.
    */
-  putFiles: (files: ProjectFile[]) => ActionResult;
+  putFiles: (files: ProjectFile[], options?: { globalStyle?: AppPath }) => ActionResult;
   removeFile: (path: AppPath) => ActionResult;
   renameFile: (from: AppPath, to: AppPath) => ActionResult;
   updateSettings: (patch: Partial<ProjectSettings>) => ActionResult;
@@ -456,7 +457,7 @@ export function createEditorStore(initial: Project, options: EditorStoreOptions 
       change(next);
       return { ok: true };
     },
-    putFiles(inputs) {
+    putFiles(inputs, { globalStyle } = {}) {
       const files: ProjectFile[] = [];
       for (const input of inputs) {
         const parsed = projectFileSchema.safeParse(input);
@@ -468,7 +469,18 @@ export function createEditorStore(initial: Project, options: EditorStoreOptions 
       const problems = checkUpload(state.project, files, allLimits);
       if (problems.length > 0) return fail(problems.join('\n'));
       if (files.length === 0) return { ok: true };
-      change(withFiles(state.project, files));
+      const next = withFiles(state.project, files);
+      const { globalStyles } = next.settings;
+      const joins =
+        globalStyle !== undefined && globalStyles !== 'auto' && !globalStyles.includes(globalStyle);
+      change(
+        joins
+          ? {
+              ...next,
+              settings: { ...next.settings, globalStyles: [...globalStyles, globalStyle] },
+            }
+          : next,
+      );
       return { ok: true };
     },
     removeFile(path) {

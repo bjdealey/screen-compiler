@@ -2,7 +2,8 @@
 //
 // It copies fixtures/components to src/components (the app path the screens import from), writes
 // each fixture screen's export to src/screens, then runs `vite build` into dist. The export is the
-// file the API's /api/export writes, so the build checks what the owner would get.
+// file the API's /api/export writes, so the build checks what the owner would get. The coss fixture
+// is a second app, in coss/: its theme restyles the whole page.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +14,7 @@ import {
   screenComponentName,
   screenSchema,
 } from '../../packages/shared/src/index.ts';
+import { cossFixture } from '../coss/fixture.ts';
 
 const appDir = path.dirname(fileURLToPath(import.meta.url));
 const fixturesDir = path.resolve(appDir, '..');
@@ -52,10 +54,34 @@ export async function writeSources() {
   return written;
 }
 
-/** Writes the sources and builds them into fixtures/app/dist. */
+/** Writes the coss fixture's files and its screen's export to coss/src, an app of its own. */
+export async function writeCossSources() {
+  const { files, screen, settings } = cossFixture();
+  const exported = await screenFile(settings, screen);
+  for (const folder of ['components', 'lib', 'hooks', 'screens', 'index.css']) {
+    fs.rmSync(path.join(appDir, 'coss/src', folder), { recursive: true, force: true });
+  }
+  for (const file of [...files, exported]) {
+    const target = path.join(appDir, 'coss', file.path);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, file.content);
+  }
+}
+
+/** Writes the sources and builds them into fixtures/app/dist, the coss app into dist/coss. */
 export async function buildFixtureApp() {
   await writeSources();
+  await writeCossSources();
   await build({ root: appDir, logLevel: 'warn' });
+  const coss = path.join(appDir, 'coss');
+  await build({
+    root: coss,
+    configFile: path.join(appDir, 'vite.config.mjs'),
+    base: './',
+    resolve: { alias: { '@': path.join(coss, 'src') } },
+    build: { outDir: path.join(appDir, 'dist/coss'), emptyOutDir: false },
+    logLevel: 'warn',
+  });
   return path.join(appDir, 'dist');
 }
 

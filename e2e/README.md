@@ -11,3 +11,5 @@ Playwright end-to-end tests (`*.spec.ts`). Run with `pnpm e2e`.
   `fixtures/app`, against the editor's clean preview. It answers the editor's `/api/analyze`
   requests with the analyzer run in the test (`support/analyzeRoute.ts`), so it doesn't depend on
   that endpoint. `support/pixels.ts` does the comparison with `pixelmatch`.
+- `coss.spec.ts` pastes coss ui's particles from `fixtures/coss`, adds their files from the library's
+  notice and checks what the preview shows and fetches.

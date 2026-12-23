@@ -1,7 +1,8 @@
-import { useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useId, useMemo, useRef, useState } from 'react';
 import { Button } from '../ui/button.tsx';
 import { Input } from '../ui/fields.tsx';
 import { useEditorState } from './EditorContext.tsx';
+import { CossNotice } from './CossNotice.tsx';
 import { ComponentList } from './ComponentList.tsx';
 import { UploadDialog } from './UploadDialog.tsx';
 import { FileList } from './FileList.tsx';
@@ -14,6 +15,8 @@ export function Library() {
   const [uploading, setUploading] = useState(false);
   const uploadButton = useRef<HTMLButtonElement>(null);
   const dialogId = useId();
+
+  const focusUpload = useCallback(() => uploadButton.current?.focus(), []);
 
   const needle = query.trim().toLowerCase();
   const shownFiles = useMemo(
@@ -61,6 +64,7 @@ export function Library() {
           }}
         />
       ) : null}
+      <CossNotice onGone={focusUpload} />
       <h2>Files</h2>
       <FileList files={shownFiles} filtered={needle !== ''} />
       <h2>Components</h2>

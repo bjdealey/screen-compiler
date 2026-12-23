@@ -140,6 +140,7 @@ describe('limits that apply to the whole project', () => {
     fireEvent.change(screen.getByLabelText('Path for pasted source'), {
       target: { value: 'src/ui/Card.tsx' },
     });
+    fireEvent.change(screen.getByLabelText('Pasted source'), { target: { value: 'export {}' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add pasted file' }));
     expect(screen.getByRole('alert').textContent).toContain('src/ui/Card.tsx');
     expect(paths(store)).toEqual(['a.css']);
@@ -294,11 +295,47 @@ describe('pasted source', () => {
     ]);
   });
 
+  const paste = (text: string, button = 'Add pasted file') => {
+    fireEvent.change(screen.getByLabelText('Pasted source'), { target: { value: text } });
+    fireEvent.click(screen.getByRole('button', { name: button }));
+  };
+  const pathField = () => screen.getByLabelText<HTMLInputElement>('Path for pasted source');
+
+  test('pasting twice keeps both', () => {
+    const store = setup();
+    paste('first');
+    expect(pathField().value).toBe('src/components/Untitled-2.tsx');
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Pasted source').value).toBe('');
+    paste('second');
+    expect(store.getState().project.files).toEqual([
+      { kind: 'source', path: 'src/components/Untitled.tsx', content: 'first' },
+      { kind: 'source', path: 'src/components/Untitled-2.tsx', content: 'second' },
+    ]);
+  });
+
+  test('starts at a free path when the dialog opens', () => {
+    setup([{ kind: 'source', path: 'src/components/Untitled.tsx', content: '' }]);
+    expect(pathField().value).toBe('src/components/Untitled-2.tsx');
+  });
+
+  test('at a taken path, the button and the result say it replaces the file', () => {
+    const store = setup([{ kind: 'source', path: 'src/ui/Card.tsx', content: 'old' }]);
+    fireEvent.change(pathField(), { target: { value: ' src/ui/Card.tsx' } });
+    expect(screen.queryByRole('button', { name: 'Add pasted file' })).toBeNull();
+    paste('new', 'Replace file');
+    expect(screen.getByRole('status').textContent).toBe('Replaced src/ui/Card.tsx.');
+    expect(store.getState().project.files).toEqual([
+      { kind: 'source', path: 'src/ui/Card.tsx', content: 'new' },
+    ]);
+    expect(screen.getByRole('button', { name: 'Add pasted file' })).toBeTruthy();
+  });
+
   test('a path that is not valid adds nothing', () => {
     const store = setup();
     fireEvent.change(screen.getByLabelText('Path for pasted source'), {
       target: { value: '/etc/a.tsx' },
     });
+    fireEvent.change(screen.getByLabelText('Pasted source'), { target: { value: 'export {}' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add pasted file' }));
     expect(screen.getByRole('alert').textContent).toContain('/etc/a.tsx');
     expect(paths(store)).toEqual([]);
@@ -349,6 +386,7 @@ describe('accessibility', () => {
     fireEvent.change(screen.getByLabelText('Path for pasted source'), {
       target: { value: '/etc/a.tsx' },
     });
+    fireEvent.change(screen.getByLabelText('Pasted source'), { target: { value: 'export {}' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add pasted file' }));
     expect(screen.getByRole('alert')).toBeTruthy();
     expect(await violations()).toEqual([]);

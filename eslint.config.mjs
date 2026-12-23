@@ -23,6 +23,9 @@ export default tseslint.config(
       // Written by fixtures/app/build.mjs: copies of the fixtures and their exports.
       'fixtures/app/src/components/**',
       'fixtures/app/src/screens/**',
+      'fixtures/app/coss/src/*/**',
+      // coss's own files, as its site gives them.
+      'fixtures/coss/components/**',
     ],
   },
   js.configs.recommended,

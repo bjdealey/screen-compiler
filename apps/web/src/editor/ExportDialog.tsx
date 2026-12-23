@@ -5,6 +5,7 @@ import { saveTextFile } from '../project/projectFileActions.ts';
 import { reportError } from '../sentry.ts';
 import { Alert } from '../ui/alert.tsx';
 import { Button } from '../ui/button.tsx';
+import { copyText } from './copyText.ts';
 import { useEditorState, useEditorStore, useReadOnly } from './EditorContext.tsx';
 
 const OUTDATED_MESSAGE = 'This editor is out of date. Reload the page to keep working.';
@@ -131,13 +132,7 @@ function ExportedFile({
   };
 
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(file.code);
-    } catch (error) {
-      // A browser that doesn't allow the clipboard isn't a fault in the editor.
-      if (!(error instanceof DOMException && error.name === 'NotAllowedError')) {
-        reportError('The exported code could not be copied.', error);
-      }
+    if (!(await copyText(file.code, 'The exported code could not be copied.'))) {
       return failed('Couldn’t copy. Select the code and copy it yourself.');
     }
     succeeded('Copied to the clipboard.');

@@ -103,9 +103,9 @@ describe('/api request checks', () => {
 
   test.each([
     ['missing', undefined],
-    ['wrong', '2'],
+    ['from an older editor', '1'],
     ['not a number', 'one'],
-  ])('a %s contract header gets 409 CLIENT_OUTDATED', async (_name, value) => {
+  ])('a contract header that is %s gets 409 CLIENT_OUTDATED', async (_name, value) => {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (value !== undefined) headers[CONTRACT_HEADER] = value;
     const res = await post(appWithRoute(), validBody, headers);
@@ -113,13 +113,13 @@ describe('/api request checks', () => {
     expect(res.headers.get('cache-control')).toBe('no-store');
     const error = await errorOf(res);
     expect(error.code).toBe('CLIENT_OUTDATED');
-    expect(error.details).toEqual({ expected: 1 });
+    expect(error.details).toEqual({ expected: CONTRACT_VERSION });
   });
 
   test.each([undefined, 'text/plain', 'application/jsonp', 'application/json; charset=latin1'])(
     'content type %s gets 415 UNSUPPORTED_MEDIA_TYPE',
     async (type) => {
-      const headers: Record<string, string> = { [CONTRACT_HEADER]: '1' };
+      const headers: Record<string, string> = { [CONTRACT_HEADER]: String(CONTRACT_VERSION) };
       if (type) headers['Content-Type'] = type;
       const res = await post(appWithRoute(), validBody, headers);
       expect(res.status).toBe(415);

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { cossFixture } from '../../fixtures/coss/fixture.ts';
 import {
   defaultSettings,
   PROJECT_FORMAT,
@@ -79,6 +80,23 @@ export function fixtureProject(screens: Screen[]): Project {
     settings: defaultSettings(),
     files: readFixtureFiles(COMPONENTS_DIR),
     screens,
+  };
+}
+
+/** The project the owner has after pasting coss's particles and adding the files they need. */
+export function cossProject(): { project: Project; screen: Screen; exportName: string } {
+  const { files, screen, settings } = cossFixture();
+  return {
+    project: {
+      format: PROJECT_FORMAT,
+      version: PROJECT_VERSION,
+      name: 'Coss',
+      settings,
+      files,
+      screens: [screen],
+    },
+    screen,
+    exportName: screenComponentName(screen.name),
   };
 }
 

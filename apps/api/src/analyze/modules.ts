@@ -4,6 +4,7 @@ import {
   type AppPath,
   type CompiledModule,
   type ComponentProblem,
+  type MissingImport,
   type ResolvedImport,
 } from '@screen-compiler/shared';
 import ts from 'typescript';
@@ -111,10 +112,16 @@ export function unresolvedImportsOf(path: AppPath, modules: readonly CompiledMod
 }
 
 /** The UNRESOLVED_IMPORT problem for each unresolved specifier. */
-export function unresolvedImportProblems(specifiers: readonly string[]): ComponentProblem[] {
+export function unresolvedImportProblems(
+  specifiers: readonly string[],
+  missing: ReadonlyMap<string, MissingImport>,
+): ComponentProblem[] {
   return specifiers.map((specifier) => ({
     code: 'UNRESOLVED_IMPORT',
-    message: `The import "${specifier}" isn't part of the project, so the preview shows a placeholder.`,
+    message:
+      missing.get(specifier) === 'file'
+        ? `The file "${specifier}" isn't in the project, so the preview shows a placeholder.`
+        : `The preview doesn't have the package "${specifier}", so it shows a placeholder. The component still exports normally.`,
     specifier,
   }));
 }

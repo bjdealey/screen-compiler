@@ -34,8 +34,16 @@ fixtures' global CSS and Tailwind stylesheet the way an owner's app would.
 
 `e2e/parity.spec.ts` builds the app and compares each screen's screenshot with the editor's clean
 preview at the same frame size (at most 0.1% of pixels may differ). The `outside-package` screen
-isn't compared: its preview draws a placeholder for `clsx`, which the markup parity test covers
+isn't compared: its preview draws a placeholder for `date-fns`, which the markup parity test covers
 with a stand-in.
+
+## The coss fixture
+
+`fixtures/coss` is a project of its own, because coss's theme restyles the whole page. `components`
+holds particles as coss's site gives them (MIT, see `LICENSE`), and `screen.json` places them.
+`fixture.ts` adds the coss files they import and the theme, from the editor's own copy, as the
+library's button does. `build.mjs` builds its export as a second app, `fixtures/app/coss`, served at
+`/coss/index.html`. The markup and visual parity checks and the export's type check all use it.
 
 ## How to read the tables
 
@@ -201,14 +209,14 @@ Imports `@/components/lib/greet`, which resolves to `src/components/lib/greet.ts
 
 ### `Chart.tsx` (`src/components/Chart.tsx`)
 
-Imports the outside package `clsx`, so its `unresolvedImports` is `["clsx"]` and it has an
-`UNRESOLVED_IMPORT` problem for `clsx`. It renders as a labelled placeholder. Component `Chart`
+Imports the outside package `date-fns`, so its `unresolvedImports` is `["date-fns"]` and it has an
+`UNRESOLVED_IMPORT` problem for `date-fns`. It renders as a labelled placeholder. Component `Chart`
 (named, children `none`): `values` (required `json`, built `[]`) and `active` (optional
 `boolean`, default `false`).
 
 ### `TypeOnly.tsx` (`src/components/TypeOnly.tsx`)
 
-Only does `import type` from `clsx`, so it has no unresolved imports and renders normally.
+Only does `import type` from `date-fns`, so it has no unresolved imports and renders normally.
 Component `TypeOnly` (named, children `none`): `text` (required `string`, built `"text"`).
 
 ### `Broken.tsx` (`src/components/Broken.tsx`)

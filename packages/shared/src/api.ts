@@ -13,11 +13,12 @@ import {
   type ProjectSettings,
   type Screen,
 } from './project.ts';
+import { PREVIEW_PACKAGES, type PreviewPackage } from './previewPackages.ts';
 import { propValueSchema, type PropKind, type PropValue } from './props.ts';
 
 /** Every /api/* request carries this header with CONTRACT_VERSION as its value. */
 export const CONTRACT_HEADER = 'X-Screen-Compiler-Contract';
-export const CONTRACT_VERSION = 1;
+export const CONTRACT_VERSION = 2;
 
 // ---------------------------------------------------------------------------------------------
 // Analysis
@@ -51,10 +52,14 @@ export interface ComponentSpec {
   unresolvedImports: string[];
 }
 
+/** What an import that doesn't resolve names: a file that isn't in the project, or a package. */
+export type MissingImport = 'file' | 'package';
+
 export type ResolvedImport =
   | { kind: 'react'; module: 'react' | 'react/jsx-runtime' | 'react-dom' }
   | { kind: 'file'; path: AppPath } // a source, css or asset file
-  | { kind: 'external' }; // anything else
+  | { kind: 'package'; name: PreviewPackage } // one the preview has its own copy of
+  | { kind: 'external'; missing: MissingImport }; // anything else
 
 export interface CompiledModule {
   path: AppPath; // a source file
@@ -132,7 +137,8 @@ export const resolvedImportSchema: z.ZodType<ResolvedImport> = z.discriminatedUn
     module: z.enum(['react', 'react/jsx-runtime', 'react-dom']),
   }),
   z.strictObject({ kind: z.literal('file'), path: appPathSchema }),
-  z.strictObject({ kind: z.literal('external') }),
+  z.strictObject({ kind: z.literal('package'), name: z.enum(PREVIEW_PACKAGES) }),
+  z.strictObject({ kind: z.literal('external'), missing: z.enum(['file', 'package']) }),
 ]);
 
 export const compiledModuleSchema: z.ZodType<CompiledModule> = z.strictObject({

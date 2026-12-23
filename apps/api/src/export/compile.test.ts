@@ -8,6 +8,7 @@ import {
   type Screen,
 } from '@screen-compiler/shared';
 import { describe, expect, it } from 'vitest';
+import { cossFixture } from '../../../../fixtures/coss/fixture.ts';
 import { findComponents } from '../analyze/components.ts';
 import { fixtureRequest } from '../analyze/fixtureFiles.ts';
 import { screenFile } from './screenFile.ts';
@@ -76,6 +77,18 @@ describe('compile: every fixture screen exports with zero type errors', () => {
       { path: exported.path, content: exported.content },
     );
     expect(diagnostics, exported.content).toEqual([]);
+  });
+
+  it('the coss screen', async () => {
+    const { files, screen, settings: cossSettings } = cossFixture();
+    const exported = await screenFile(cossSettings, screen);
+    expect(
+      typecheck(
+        { files, assetPaths: [], aliases: cossSettings.aliases },
+        { path: exported.path, content: exported.content },
+      ),
+      exported.content,
+    ).toEqual([]);
   });
 
   it('reports the required props of a component that cannot be exported', async () => {

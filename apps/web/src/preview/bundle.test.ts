@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { PREVIEW_PACKAGES } from '@screen-compiler/shared';
 import { build, type Rolldown } from 'vite';
 import { describe, expect, it } from 'vitest';
 
@@ -61,6 +62,7 @@ async function withBuiltDist<T>(fn: (dist: string) => Promise<T> | T): Promise<T
   }
 }
 
+const PACKAGE_LOADERS = /[\\/]src[\\/]preview[\\/]packageLoaders\.ts$/;
 const TAILWIND_RUNTIME = /[\\/]@tailwindcss[\\/]browser[\\/]/;
 
 // Whether the chunk called `file` is exactly the Tailwind runtime: every module in it comes from
@@ -76,14 +78,19 @@ const isTailwind = (file: string, chunks: Rolldown.OutputChunk[]): boolean =>
       c.dynamicImports.length === 0,
   );
 
-// The entry chunk and every chunk it reaches through static imports.
-function reachableFrom(entry: Rolldown.OutputChunk, chunks: Rolldown.OutputChunk[]) {
+// The entry chunk and every chunk it reaches through static imports, and with `dynamic` through
+// dynamic ones too.
+function reachableFrom(
+  entry: Rolldown.OutputChunk,
+  chunks: Rolldown.OutputChunk[],
+  dynamic = false,
+) {
   const byFile = new Map(chunks.map((c) => [c.fileName, c]));
   const seen = new Set<Rolldown.OutputChunk>();
   const visit = (chunk: Rolldown.OutputChunk): void => {
     if (seen.has(chunk)) return;
     seen.add(chunk);
-    for (const file of chunk.imports) {
+    for (const file of [...chunk.imports, ...(dynamic ? chunk.dynamicImports : [])]) {
       const next = byFile.get(file);
       if (next) visit(next);
     }
@@ -100,19 +107,21 @@ describe('the preview bundle', () => {
     const entry = chunks.find((c) => c.isEntry && c.name === 'preview');
     expect(entry, 'a chunk for the preview entry').toBeDefined();
     const reached = reachableFrom(entry!, chunks);
-    // The exempt Tailwind chunks are scanned for Sentry too, so the exemption never hides it.
-    const byFile = new Map(chunks.map((c) => [c.fileName, c]));
     const dynamic = reached.flatMap((c) => c.dynamicImports);
-    const scanned = [...reached, ...dynamic.flatMap((f) => byFile.get(f) ?? [])];
-    const moduleIds = scanned.flatMap((c) => c.moduleIds);
+    // Everything loaded on demand is scanned for Sentry too, so no exemption hides it.
+    const moduleIds = reachableFrom(entry!, chunks, true).flatMap((c) => c.moduleIds);
     expect(moduleIds.length).toBeGreaterThan(0);
     expect(moduleIds.filter((id) => /[\\/]@sentry[\\/]|[\\/]src[\\/]sentry\.ts/.test(id))).toEqual(
       [],
     );
-    // Dynamic imports are not in `imports`: the only one allowed is the Tailwind runtime.
-    expect(reached.flatMap((c) => c.dynamicImports).filter((f) => !isTailwind(f, chunks))).toEqual(
-      [],
-    );
+    // One React for the preview and the packages it loads: two would break every hook.
+    const react = moduleIds.filter((id) => /[\\/]react[\\/]cjs[\\/]react\.\w+\.js/.test(id));
+    expect(react).toHaveLength(1);
+    // Dynamic imports are not in `imports`: the only ones allowed are the Tailwind runtime and the
+    // loaders of the packages the preview has for uploaded components.
+    const loaders = chunks.find((c) => PACKAGE_LOADERS.test(c.facadeModuleId ?? ''));
+    expect(loaders, 'a chunk for the package loaders').toBeDefined();
+    expect(dynamic.filter((f) => !isTailwind(f, chunks) && f !== loaders!.fileName)).toEqual([]);
   }, 30_000);
 
   it('keeps the Tailwind runtime out of the preview budget, loaded only on demand', async () => {
@@ -142,7 +151,12 @@ describe('the preview bundle', () => {
 
   it('holds nothing of the editor’s design: no stylesheet, no src/ui, no Base UI', async () => {
     const chunks = await buildWeb();
-    const DESIGN = /[\\/]src[\\/]ui[\\/]|[\\/]@base-ui[\\/]|[\\/]tailwind-merge[\\/]/;
+    // The preview has packages like these for uploaded components, fetched only when one needs them.
+    const packages = new Set(PREVIEW_PACKAGES.map((name) => /^@[^/]+|^[^/]+/.exec(name)![0]));
+    const DESIGN = new RegExp(
+      `[\\\\/]src[\\\\/]ui[\\\\/]|[\\\\/]node_modules[\\\\/](?:${[...packages].join('|')})[\\\\/]`,
+    );
+    for (const name of packages) expect(`/node_modules/${name}/x.js`).toMatch(DESIGN);
     const idsOf = (name: string) => {
       const entry = chunks.find((c) => c.isEntry && c.name === name);
       expect(entry, `a chunk for the ${name} entry`).toBeDefined();

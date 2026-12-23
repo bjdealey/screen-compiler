@@ -13,7 +13,7 @@ import {
 } from '@playwright/test';
 import { serializeProject, type Screen } from '../packages/shared/src/index.ts';
 import { answerAnalysis } from './support/analyzeRoute.ts';
-import { fixtureProject, fixtureScreens } from './support/fixtures.ts';
+import { cossProject, fixtureProject, fixtureScreens } from './support/fixtures.ts';
 import { comparePngs, MAX_DIFFERING_RATIO, type PixelComparison } from './support/pixels.ts';
 
 // Visual parity (spec: Testing Strategy). Each fixture screen is shown in the editor's clean
@@ -87,7 +87,8 @@ async function previewShot(frameElement: Locator, size: Screen['frame']): Promis
   const state = await frame.evaluate(() => ({
     children: document.getElementById('root')?.childElementCount ?? 0,
     fallbacks: document.querySelectorAll(
-      '[data-placeholder], [data-render-error], [data-missing-component]',
+      // Base UI has an empty `data-placeholder` of its own.
+      '[data-placeholder]:not([data-placeholder=""]), [data-render-error], [data-missing-component]',
     ).length,
   }));
   if (state.children === 0) throw new Error('the preview has not drawn the screen yet');
@@ -149,9 +150,26 @@ async function newPage(browser: Browser, viewport: { width: number; height: numb
 test.use({ launchOptions: { args: ['--disable-lcd-text', '--font-render-hinting=none'] } });
 
 const screens = fixtureScreens();
+const coss = cossProject();
+
+/** What is compared: a screen, the project it is in, and its page in the built fixture app. */
+const compared = [
+  ...screens
+    .filter(({ file }) => !OUTSIDE_PACKAGE_SCREENS.has(file))
+    .map(({ file, screen, exportName }) => ({
+      name: file,
+      screen,
+      project: () => projectFile,
+      page: `/?screen=${exportName}`,
+    })),
+  // coss's theme restyles the whole page, so its screen has a project and an app of its own.
+  { name: 'coss', screen: coss.screen, project: () => cossFile, page: '/coss/index.html' },
+];
+
 let server: http.Server;
 let appUrl: string;
 let projectFile: string;
+let cossFile: string;
 
 test.beforeAll(async () => {
   execFileSync(process.execPath, [APP_BUILD], { cwd: root, stdio: 'inherit' });
@@ -160,6 +178,8 @@ test.beforeAll(async () => {
   projectFile = test.info().outputPath('fixtures.screens.json');
   fs.mkdirSync(path.dirname(projectFile), { recursive: true });
   fs.writeFileSync(projectFile, serializeProject(fixtureProject(screens.map((s) => s.screen))));
+  cossFile = test.info().outputPath('coss.screens.json');
+  fs.writeFileSync(cossFile, serializeProject(coss.project));
 });
 
 test.afterAll(async () => {
@@ -170,18 +190,16 @@ test('there are fixture screens to compare', () => {
   expect(screens.length).toBeGreaterThan(0);
 });
 
-for (const { file, screen, exportName } of screens) {
-  if (OUTSIDE_PACKAGE_SCREENS.has(file)) continue;
-
-  test(`${file}: the export matches the clean preview to within 0.1% of pixels`, async ({
+for (const { name, screen, project, page } of compared) {
+  test(`${name}: the export matches the clean preview to within 0.1% of pixels`, async ({
     browser,
   }, info) => {
     test.setTimeout(90_000);
     const editor = await newPage(browser, { width: 2200, height: 1400 });
     const app = await newPage(browser, screen.frame);
     try {
-      const frameElement = await openCleanPreview(editor.page, projectFile, screen);
-      await app.page.goto(`${appUrl}/?screen=${exportName}`);
+      const frameElement = await openCleanPreview(editor.page, project(), screen);
+      await app.page.goto(`${appUrl}${page}`);
 
       const result = await compareUntilMatch(async () => ({
         expected: await previewShot(frameElement, screen.frame),
@@ -190,9 +208,9 @@ for (const { file, screen, exportName } of screens) {
       if ('error' in result) throw new Error(result.error);
       const { comparison, expected, actual } = result;
       if (comparison.ratio > MAX_DIFFERING_RATIO) {
-        await attach(info, `${file}-preview.png`, expected);
-        await attach(info, `${file}-export.png`, actual);
-        await attach(info, `${file}-diff.png`, comparison.diffPng);
+        await attach(info, `${name}-preview.png`, expected);
+        await attach(info, `${name}-export.png`, actual);
+        await attach(info, `${name}-diff.png`, comparison.diffPng);
       }
       expect(comparison.sameSize).toBe(true);
       expect(

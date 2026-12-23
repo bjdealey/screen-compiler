@@ -36,15 +36,34 @@ type DropPosition = 'before' | 'after' | 'inside';
 const currentRoot = (state: EditorState): GroupNode | null =>
   state.project.screens.find((s) => s.id === state.currentScreenId)?.root ?? null;
 
-const componentKey = (c: ComponentSpec) => `${c.ref.file}#${c.ref.exportName}`;
+const componentKey = (ref: ComponentSpec['ref']) => `${ref.file}#${ref.exportName}`;
 
-function labelOf(row: LayerRow, components: ComponentSpec[]): string {
+const LABELS: ((c: ComponentSpec) => string)[] = [
+  (c) => c.name,
+  (c) => `${c.name} (${c.ref.file.replace(/^.*\/|\.tsx?$/g, '')})`,
+  // Files of the same name in two folders, then two exports of one file.
+  (c) => `${c.name} (${c.ref.file})`,
+  (c) => `${c.name} (${c.ref.file}, ${c.ref.exportName})`,
+];
+
+/** What to call each component, by key: its name, with its file's name too when others share it. */
+function componentNames(components: ComponentSpec[]): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const label of LABELS) {
+    const uses = new Map<string, number>();
+    for (const c of components) uses.set(label(c), (uses.get(label(c)) ?? 0) + 1);
+    for (const c of components) {
+      const key = componentKey(c.ref);
+      if (!names.has(key) && uses.get(label(c)) === 1) names.set(key, label(c));
+    }
+  }
+  return names;
+}
+
+function labelOf(row: LayerRow, names: Map<string, string>): string {
   const { node } = row;
   if (node.type === 'group') return row.parentId === null ? 'Screen' : `Group (${node.direction})`;
-  const spec = components.find(
-    (c) => c.ref.file === node.component.file && c.ref.exportName === node.component.exportName,
-  );
-  return spec ? spec.name : `${node.component.exportName} (missing)`;
+  return names.get(componentKey(node.component)) ?? `${node.component.exportName} (missing)`;
 }
 
 /** Where new nodes go: inside the selected node when it can hold them, else just after it. */
@@ -61,6 +80,7 @@ export function Layers() {
   const selection = useEditorState((s) => s.selection);
   const analysis = useEditorState((s) => s.analysis);
   const components = useMemo(() => analysis?.components ?? [], [analysis]);
+  const names = useMemo(() => componentNames(components), [components]);
   const rows = useMemo(() => (root ? flattenTree(root) : []), [root]);
 
   const [message, setMessage] = useState<string | null>(null);
@@ -84,7 +104,7 @@ export function Layers() {
   };
 
   const tabStop = rows.find((r) => r.id === selection[0])?.id ?? rows[0]?.id;
-  const addable = components.find((c) => componentKey(c) === chosen) ?? components[0];
+  const addable = components.find((c) => componentKey(c.ref) === chosen) ?? components[0];
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const item = (event.target as HTMLElement).closest<HTMLElement>('[role="treeitem"]');
@@ -219,14 +239,14 @@ export function Layers() {
         <NativeSelect
           className="min-w-36 flex-1"
           aria-label="Component to add"
-          value={addable ? componentKey(addable) : ''}
+          value={addable ? componentKey(addable.ref) : ''}
           disabled={components.length === 0}
           onChange={(event) => setChosen(event.target.value)}
         >
           {components.length === 0 ? <option value="">No components</option> : null}
           {components.map((c) => (
-            <option key={componentKey(c)} value={componentKey(c)}>
-              {c.name}
+            <option key={componentKey(c.ref)} value={componentKey(c.ref)}>
+              {names.get(componentKey(c.ref))}
             </option>
           ))}
         </NativeSelect>
@@ -293,7 +313,7 @@ export function Layers() {
                 onDragOver={(event) => onDragOverRow(event, row)}
                 onDrop={(event) => onDropRow(event, row)}
               >
-                {labelOf(row, components)}
+                {labelOf(row, names)}
               </div>
             );
           })}

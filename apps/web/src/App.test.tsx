@@ -101,6 +101,24 @@ describe('with persistence', () => {
     await waitFor(() => expect(screenNames()).toEqual(['Screen 1']));
   });
 
+  test('saves a change made the moment the editor appears', async () => {
+    const t = fakePersistence();
+    // Click as soon as the button is on the page: before React has run the editor's effects.
+    const observer = new MutationObserver(() => {
+      const button = screen.queryByRole('button', { name: 'New screen' });
+      if (!button) return;
+      observer.disconnect();
+      fireEvent.click(button);
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    render(<App persistence={t.persistence} />);
+    try {
+      await waitFor(() => expect(saved(t.data)?.screens.map((s) => s.name)).toEqual(['Screen 1']));
+    } finally {
+      observer.disconnect();
+    }
+  });
+
   test('writes the last change as the page is hidden, without waiting for the timer', async () => {
     const t = fakePersistence({ setTimer: () => null });
     render(<App persistence={t.persistence} />);

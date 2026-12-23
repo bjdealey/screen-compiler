@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Project } from '@screen-compiler/shared';
 import { EditorShell } from './editor/EditorShell.tsx';
 import { UnreadableProject } from './editor/UnreadableProject.tsx';
@@ -97,8 +97,10 @@ export function App({ persistence }: AppProps) {
   }, [persistence]);
 
   // Every change to the project is saved soon after, and the last one as the page goes away.
+  // A layout effect, so the editor listens in the same task that puts it on the page: with a
+  // passive effect, a change made before React got round to it was taken as already saved.
   const store = session.kind === 'editing' ? session.store : null;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!persistence || !store) return;
     const { storage } = persistence;
     savedRef.current = store.getState().project;

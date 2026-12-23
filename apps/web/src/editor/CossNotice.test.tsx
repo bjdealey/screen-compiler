@@ -69,6 +69,7 @@ function setup({
   styled = true,
   settings = {},
   options = {},
+  onGone,
   load = vi.fn(() => Promise.resolve<RegistryResult>({ ok: true, registry })),
 }: {
   specifiers?: string[];
@@ -76,6 +77,7 @@ function setup({
   styled?: boolean;
   settings?: Partial<ProjectSettings>;
   options?: EditorStoreOptions;
+  onGone?: () => void;
   load?: ReturnType<typeof vi.fn<() => Promise<RegistryResult>>>;
 } = {}) {
   const store = createEditorStore(project(styled ? [STYLED, ...files] : files), options);
@@ -83,7 +85,7 @@ function setup({
   store.setAnalysis(analysisOf(specifiers));
   render(
     <EditorStoreProvider store={store}>
-      <CossNotice load={load} />
+      <CossNotice load={load} {...(onGone ? { onGone } : {})} />
     </EditorStoreProvider>,
   );
   const paths = () => store.getState().project.files.map((file) => file.path);
@@ -142,7 +144,8 @@ describe('adding', () => {
   test('says what was added, takes focus, and gives the command for the app', async () => {
     const writeText = vi.fn(() => Promise.resolve());
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-    setup();
+    const onGone = vi.fn();
+    setup({ onGone });
     fireEvent.click(await addButton());
     const group = screen.getByRole('group', { name: 'coss ui files' });
     expect(document.activeElement).toBe(group);
@@ -155,6 +158,7 @@ describe('adding', () => {
     expect(writeText).toHaveBeenCalledWith(command);
 
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(onGone).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('group')).toBeNull();
   });
 
@@ -167,11 +171,16 @@ describe('adding', () => {
   });
 
   test('adds nothing when a limit refuses it, and says why', async () => {
-    const { paths } = setup({ options: { limits: { maxNodes: 9, maxDepth: 9, maxTextFiles: 3 } } });
+    const { store, paths } = setup({
+      options: { limits: { maxNodes: 9, maxDepth: 9, maxTextFiles: 3 } },
+    });
     fireEvent.click(await addButton());
     expect(screen.getByRole('alert').textContent).toMatch(/^Nothing was added\.[^]*3/);
     expect(paths()).toHaveLength(2);
     expect(await addButton()).toBeDefined();
+    // Another state of the project may well pass.
+    act(() => void store.removeFile('src/app.css'));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
 
@@ -252,6 +261,24 @@ describe('when the copy does not arrive', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
     expect(await addButton()).toBeDefined();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  test('says it is checking, and takes focus once it has an answer', async () => {
+    let answer = (_: RegistryResult): void => {};
+    const load = vi
+      .fn<() => Promise<RegistryResult>>()
+      .mockResolvedValueOnce({ ok: false, reason: 'failed' })
+      .mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    setup({ load });
+    const again = await screen.findByRole('button', { name: 'Try again' });
+    fireEvent.click(again);
+    expect(screen.getByRole('status').textContent).toContain('Checking…');
+    await act(async () => answer({ ok: false, reason: 'failed' }));
+    expect(screen.getByRole('status').textContent).toContain('couldn’t check');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await act(async () => answer({ ok: true, registry }));
+    expect(document.activeElement).toBe(screen.getByRole('group', { name: 'coss ui files' }));
   });
 
   test('asks for a reload in a tab that is out of date', async () => {

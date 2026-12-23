@@ -99,6 +99,9 @@ test('a pasted particle works after one click, and a second paste keeps both', a
   await expect(preview(page).locator(FALLBACKS)).toHaveCount(0);
 });
 
+/** A script's name without the hash the build gives it. */
+const chunkName = (file: string) => file.replace(/-[\w-]{8}\.js$/, '');
+
 const PLAIN = 'export function Plain() {\n  return <p>plain</p>;\n}\n';
 const JOINED =
   "import clsx from 'clsx';\nexport function Joined() {\n  return <p className={clsx('a', 'b')}>joined</p>;\n}\n";
@@ -112,17 +115,14 @@ test('the preview fetches only the packages a project uses', async ({ page }) =>
   await place(page, 'Plain');
   await expect(preview(page).getByText('plain')).toBeVisible({ timeout: 30_000 });
   const without = scripts();
-  expect(without.length).toBeGreaterThan(0);
-  expect(without.filter((name) => /^(packageLoaders|clsx|lucide|bundle)/.test(name))).toEqual([]);
+  // The preview and its React.
+  expect(without.map(chunkName)).toEqual(['jsx-runtime', 'preview', 'rolldown-runtime']);
 
   await paste(page, JOINED);
   await place(page, 'Joined');
   await expect(preview(page).locator('p.a.b')).toHaveText('joined', { timeout: 30_000 });
   const added = scripts().filter((name) => !without.includes(name));
-  expect(added.map((name) => name.replace(/-[\w-]{8}\.js$/, ''))).toEqual([
-    'clsx',
-    'packageLoaders',
-  ]);
+  expect(added.map(chunkName)).toEqual(['clsx', 'packageLoaders']);
 });
 
 test('a package that can’t be fetched stops only the component that needs it', async ({ page }) => {

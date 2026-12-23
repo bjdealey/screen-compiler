@@ -144,6 +144,21 @@ describe('the outline', () => {
     expect(item('p').textContent).toBe('Particle (p-accordion-1)');
     expect(item('a').textContent).toBe('Button');
     expect(options()).toEqual(['Particle (p-accordion-1)', 'Particle (Untitled)', 'Button']);
+
+    // The file's name isn't enough here.
+    const card = { ...spec('Card', 'none') };
+    show([
+      particle('a/index.tsx'),
+      particle('b/index.tsx'),
+      card,
+      { ...card, ref: { ...card.ref, exportName: 'default' } },
+    ]);
+    expect(options()).toEqual([
+      'Particle (src/components/a/index.tsx)',
+      'Particle (src/components/b/index.tsx)',
+      'Card (src/Card.tsx, Card)',
+      'Card (src/Card.tsx, default)',
+    ]);
   });
 
   test('names a group by its direction and flags a missing component', () => {

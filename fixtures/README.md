@@ -216,7 +216,7 @@ Imports the outside package `date-fns`, so its `unresolvedImports` is `["date-fn
 
 ### `TypeOnly.tsx` (`src/components/TypeOnly.tsx`)
 
-Only does `import type` from `clsx`, so it has no unresolved imports and renders normally.
+Only does `import type` from `date-fns`, so it has no unresolved imports and renders normally.
 Component `TypeOnly` (named, children `none`): `text` (required `string`, built `"text"`).
 
 ### `Broken.tsx` (`src/components/Broken.tsx`)

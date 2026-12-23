@@ -30,19 +30,33 @@ const count = (files: number, noun: string): string => `${files} ${noun}${files 
 /**
  * Offers the coss ui files that the project's components import and the project doesn't have
  * (spec/SPEC-coss-preview.md), and coss's theme when it has no Tailwind stylesheet, and says how to
- * add the same to the owner's app. Shows nothing for a project that needs none.
+ * add the same to the owner's app. Shows nothing for a project that needs none. `onGone` is called
+ * when a press of its own button makes it disappear, so focus can go somewhere.
  */
-export function CossNotice({ load = loadCossRegistry }: { load?: () => Promise<RegistryResult> }) {
+export function CossNotice({
+  load = loadCossRegistry,
+  onGone,
+}: {
+  load?: () => Promise<RegistryResult>;
+  onGone?: () => void;
+}) {
   const store = useEditorStore();
   const files = useEditorState((s) => s.project.files);
   const aliases = useEditorState((s) => s.project.settings.aliases);
   const modules = useEditorState((s) => s.analysis?.modules);
   const tailwindOff = useEditorState((s) => s.project.settings.tailwind === 'off');
   const [copy, setCopy] = useState<RegistryResult | null>(null);
-  const [errors, setErrors] = useState<string[]>([]);
+  const [checking, setChecking] = useState(false);
   const [withTheme, setWithTheme] = useState(true);
+  // Why the last press was refused, and what it would have changed: it says nothing about another.
+  const [refusal, setRefusal] = useState<{
+    errors: string[];
+    files: ProjectFile[];
+    withTheme: boolean;
+  } | null>(null);
   const [lastAdded, setLastAdded] = useState<Added | null>(null);
   const noticeRef = useRef<HTMLDivElement>(null);
+  const retried = useRef(false);
   const id = useId();
 
   const needed = useMemo(
@@ -82,6 +96,24 @@ export function CossNotice({ load = loadCossRegistry }: { load?: () => Promise<R
     if (lastAdded !== null) noticeRef.current?.focus();
   }, [lastAdded]);
 
+  // The same after a press of "Try again" that worked.
+  useEffect(() => {
+    if (!retried.current) return;
+    retried.current = false;
+    if (copy?.ok === false && copy.reason === 'failed') return;
+    if (noticeRef.current !== null) noticeRef.current.focus();
+    else onGone?.();
+  }, [copy, onGone]);
+
+  const retry = async () => {
+    if (checking) return;
+    setChecking(true);
+    const result = await load();
+    retried.current = true;
+    setChecking(false);
+    setCopy(result);
+  };
+
   // Undoing the change takes its result away too.
   const present = useMemo(() => new Set(files.map((file) => file.path)), [files]);
   const added = lastAdded?.paths.every((path) => present.has(path)) === true ? lastAdded : null;
@@ -101,14 +133,22 @@ export function CossNotice({ load = loadCossRegistry }: { load?: () => Promise<R
   const add = () => {
     const addsTheme = theme !== null && offered.includes(theme);
     const result = store.putFiles(offered, addsTheme ? { globalStyle: theme.path } : {});
-    if (!result.ok) return setErrors(result.error.split('\n'));
-    setErrors([]);
+    if (!result.ok) return setRefusal({ errors: result.error.split('\n'), files, withTheme });
+    setRefusal(null);
     setLastAdded({
       paths: offered.map((file) => file.path),
       asked: [...new Set([...(added?.asked ?? []), ...(missing?.asked ?? [])])],
       theme: addsTheme || added?.theme === true,
     });
   };
+
+  const dismiss = () => {
+    setLastAdded(null);
+    if (offered.length === 0 && failure === null) onGone?.();
+    else noticeRef.current?.focus();
+  };
+
+  const errors = refusal?.files === files && refusal.withTheme === withTheme ? refusal.errors : [];
 
   if (offered.length === 0 && failure === null && added === null) return null;
   return (
@@ -119,7 +159,7 @@ export function CossNotice({ load = loadCossRegistry }: { load?: () => Promise<R
       aria-label="coss ui files"
       className="coss-notice"
     >
-      {added !== null ? <AddedFiles added={added} onDismiss={() => setLastAdded(null)} /> : null}
+      {added !== null ? <AddedFiles added={added} onDismiss={dismiss} /> : null}
       {missing !== null ? (
         <Alert role="status" variant="info" aria-labelledby={`${id}-title`}>
           <h2 id={`${id}-title`}>Some components need coss ui files</h2>
@@ -166,8 +206,12 @@ export function CossNotice({ load = loadCossRegistry }: { load?: () => Promise<R
       ) : null}
       {failure === 'failed' ? (
         <Alert role="status" variant="warning">
-          <p>The editor couldn’t check which coss ui files this project needs.</p>
-          <Button variant="outline" size="sm" onClick={() => void load().then(setCopy)}>
+          <p>
+            {checking
+              ? 'Checking…'
+              : 'The editor couldn’t check which coss ui files this project needs.'}
+          </p>
+          <Button variant="outline" size="sm" aria-disabled={checking} onClick={() => void retry()}>
             Try again
           </Button>
         </Alert>

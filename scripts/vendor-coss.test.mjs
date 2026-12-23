@@ -1,9 +1,25 @@
 // @ts-check
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { COMMIT, cossImports, siteImports, themeOf } from './vendor-coss.mjs';
+import { assertPinned, COMMIT, cossImports, siteImports, themeOf } from './vendor-coss.mjs';
 
-test('the committed copy is what the script writes for the pinned commit', () => {
+// What the script wrote for the pinned commit. Update it when the script runs again, never by hand
+// for an edited copy.
+const DIGEST = 'a67b00b6c3b22ce74934362619a787aec8d7b2f75e8bafeaa7004fb23756fe77';
+
+test('the committed copy is as the script wrote it', () => {
+  const copy = readFileSync(new URL('../apps/web/src/coss/registry.json', import.meta.url));
+  expect(createHash('sha256').update(copy).digest('hex')).toBe(DIGEST);
+});
+
+test('only a clean checkout of the pinned commit is taken', () => {
+  expect(() => assertPinned(COMMIT, '')).not.toThrow();
+  expect(() => assertPinned('0'.repeat(40), '')).toThrow(COMMIT);
+  expect(() => assertPinned(COMMIT, ' M ui/button.tsx')).toThrow('local changes');
+});
+
+test('the copy lists what each of its files imports', () => {
   const url = new URL('../apps/web/src/coss/registry.json', import.meta.url);
   const { commit, files } = JSON.parse(readFileSync(url, 'utf8'));
   expect(commit).toBe(COMMIT);

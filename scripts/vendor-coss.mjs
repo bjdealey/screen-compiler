@@ -88,13 +88,22 @@ export function buildRegistry(checkout) {
   return { commit: COMMIT, theme: themeOf(css), files };
 }
 
+/**
+ * Refuses a checkout that isn't exactly the pinned commit.
+ * @param {string} head what `git rev-parse HEAD` says
+ * @param {string} status what `git status --porcelain` says
+ */
+export function assertPinned(head, status) {
+  if (head !== COMMIT) throw new Error(`the checkout isn't at ${COMMIT}`);
+  if (status !== '') throw new Error('the checkout has local changes');
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const checkout = process.argv[2];
   if (!checkout) throw new Error('usage: node scripts/vendor-coss.mjs <checkout of cosscom/ui>');
   const git = (/** @type {string[]} */ ...args) =>
     execFileSync('git', ['-C', checkout, ...args], { encoding: 'utf8' }).trim();
-  if (git('rev-parse', 'HEAD') !== COMMIT) throw new Error(`the checkout isn't at ${COMMIT}`);
-  if (git('status', '--porcelain') !== '') throw new Error('the checkout has local changes');
+  assertPinned(git('rev-parse', 'HEAD'), git('status', '--porcelain'));
   const registry = buildRegistry(checkout);
   writeFileSync(path.join(OUT, 'registry.json'), `${JSON.stringify(registry, null, 2)}\n`);
   copyFileSync(path.join(checkout, 'LICENSE'), path.join(OUT, 'LICENSE'));

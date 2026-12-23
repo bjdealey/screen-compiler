@@ -66,8 +66,13 @@ export function missingCossFiles(
     if (file === undefined || present.has(path) || files.has(path)) return;
     files.set(path, { kind: 'source', path, content: file.content });
     for (const next of file.imports) {
-      const specifier = specifierOf(next);
-      const target = aliasPath(specifier, aliases);
+      // Nearly all are `@/` imports; a relative one has to land beside the file that has it.
+      const beside = `./${next.replace(/^.*\/|\.tsx?$/g, '')}`;
+      const relative = file.content.includes(`"${beside}"`);
+      const specifier = relative ? beside : specifierOf(next);
+      const target = relative
+        ? base.slice(0, base.lastIndexOf('/') + 1) + beside.slice(2)
+        : aliasPath(specifier, aliases);
       const resolved = resolveImport(specifier, path, present, aliases);
       if (target !== null && resolved.kind !== 'file') add(next, target);
     }

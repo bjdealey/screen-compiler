@@ -38,16 +38,26 @@ const currentRoot = (state: EditorState): GroupNode | null =>
 
 const componentKey = (ref: ComponentSpec['ref']) => `${ref.file}#${ref.exportName}`;
 
+const LABELS: ((c: ComponentSpec) => string)[] = [
+  (c) => c.name,
+  (c) => `${c.name} (${c.ref.file.replace(/^.*\/|\.tsx?$/g, '')})`,
+  // Files of the same name in two folders, then two exports of one file.
+  (c) => `${c.name} (${c.ref.file})`,
+  (c) => `${c.name} (${c.ref.file}, ${c.ref.exportName})`,
+];
+
 /** What to call each component, by key: its name, with its file's name too when others share it. */
 function componentNames(components: ComponentSpec[]): Map<string, string> {
-  const uses = new Map<string, number>();
-  for (const { name } of components) uses.set(name, (uses.get(name) ?? 0) + 1);
-  return new Map(
-    components.map((c) => {
-      const file = c.ref.file.replace(/^.*\/|\.tsx?$/g, '');
-      return [componentKey(c.ref), uses.get(c.name) === 1 ? c.name : `${c.name} (${file})`];
-    }),
-  );
+  const names = new Map<string, string>();
+  for (const label of LABELS) {
+    const uses = new Map<string, number>();
+    for (const c of components) uses.set(label(c), (uses.get(label(c)) ?? 0) + 1);
+    for (const c of components) {
+      const key = componentKey(c.ref);
+      if (!names.has(key) && uses.get(label(c)) === 1) names.set(key, label(c));
+    }
+  }
+  return names;
 }
 
 function labelOf(row: LayerRow, names: Map<string, string>): string {

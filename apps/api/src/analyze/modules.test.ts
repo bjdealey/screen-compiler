@@ -72,7 +72,7 @@ describe('compileModules on fixtures/components', () => {
 
   it('removes type-only imports, so TypeOnly requires nothing outside', () => {
     const { code, imports } = find('TypeOnly.tsx');
-    expect(code).not.toMatch(/require\(["']clsx["']\)/);
+    expect(code).not.toMatch(/require\(["']date-fns["']\)/);
     expect(Object.keys(imports)).toEqual(['react/jsx-runtime']);
     expect(Object.keys(find('Profile.tsx').imports)).toEqual(['react/jsx-runtime']);
   });

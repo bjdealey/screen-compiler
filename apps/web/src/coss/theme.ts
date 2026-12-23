@@ -2,6 +2,7 @@ import type { AppPath, PathAlias, ProjectFile } from '@screen-compiler/shared';
 import { COSS_ALIAS } from './missing.ts';
 import type { CossRegistry } from './registry.ts';
 
+const COMMENT = /\/\*[\s\S]*?\*\//g;
 const TAILWIND_IMPORT = /@import\s+(?:url\(\s*)?["']tailwindcss["']/;
 
 type Project = { files: readonly ProjectFile[]; aliases: PathAlias[] };
@@ -13,7 +14,8 @@ type Project = { files: readonly ProjectFile[]; aliases: PathAlias[] };
 export function themePath({ files, aliases }: Project): AppPath | null {
   const folder = aliases.find(({ prefix }) => prefix === COSS_ALIAS)?.target;
   if (folder === undefined) return null;
-  if (files.some((file) => file.kind === 'css' && TAILWIND_IMPORT.test(file.content))) return null;
+  const imports = (css: string) => TAILWIND_IMPORT.test(css.replace(COMMENT, ''));
+  if (files.some((file) => file.kind === 'css' && imports(file.content))) return null;
   const taken = new Set(files.map((file) => file.path));
   const free = ['index.css', 'coss.css'].find((name) => !taken.has(folder + name));
   return free === undefined ? null : folder + free;

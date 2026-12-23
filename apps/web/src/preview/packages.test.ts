@@ -1,5 +1,6 @@
 import { PREVIEW_PACKAGES, type CompiledModule } from '@screen-compiler/shared';
 import * as React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { compileModules } from '../../../api/src/analyze/modules.ts';
 import { createLoader } from './loader.ts';
@@ -97,10 +98,14 @@ export const Result = [join('a', 'b'), clsx({ c: true }), merge.twMerge('p-1 p-2
     });
   });
 
-  it('uses the same React as the preview', async () => {
-    const loaded = (await loadPackages(['lucide-react'])).get('lucide-react');
+  it('works with the preview’s React: a component that uses hooks renders', async () => {
+    const loaded = (await loadPackages(['@base-ui/react/accordion'])).get(
+      '@base-ui/react/accordion',
+    );
     if (loaded === undefined || 'error' in loaded) throw new Error('not loaded');
-    const { ChevronDownIcon } = loaded.exports as { ChevronDownIcon: React.ElementType };
-    expect(React.isValidElement(React.createElement(ChevronDownIcon))).toBe(true);
+    const { Accordion } = loaded.exports as { Accordion: { Root: React.ElementType } };
+    // With another copy of React, its hooks throw.
+    const markup = renderToStaticMarkup(React.createElement(Accordion.Root, null, 'inside'));
+    expect(markup).toContain('inside');
   });
 });

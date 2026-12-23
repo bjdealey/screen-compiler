@@ -24,6 +24,11 @@ describe('themePath', () => {
     expect(themePath({ files: [css('app/main.css', content)], aliases: at })).toBeNull();
   });
 
+  it('does not take a commented import for a Tailwind stylesheet', () => {
+    const files = [css('a.css', '/* @import "tailwindcss"; */')];
+    expect(themePath({ files, aliases: at })).toBe('src/index.css');
+  });
+
   it('is nothing without an @/ alias', () => {
     expect(themePath({ files: [], aliases: [] })).toBeNull();
   });

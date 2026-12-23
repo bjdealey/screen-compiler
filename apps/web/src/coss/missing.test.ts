@@ -12,6 +12,7 @@ const registry: CossRegistry = {
     'ui/separator.tsx': { content: 'separator', imports: ['lib/utils.ts'] },
     'lib/utils.ts': { content: 'utils', imports: [] },
     'lib/a.ts': { content: 'a', imports: ['lib/b.ts'] },
+    'lib/c.ts': { content: 'import "./utils"', imports: ['lib/utils.ts'] },
     'lib/b.ts': { content: 'b', imports: ['lib/a.ts'] },
     'hooks/use-media-query.ts': { content: 'hook', imports: [] },
   },
@@ -86,6 +87,11 @@ describe('missingCossFiles', () => {
       'packages/kit/components/ui/accordion.tsx',
       'src/lib/utils.ts',
     ]);
+  });
+
+  it('puts a file that is imported relatively beside the one that imports it', () => {
+    const aliases = [{ prefix: '~/', target: 'kit/' }, ...at];
+    expect(find(['~/lib/c'], [], aliases).paths).toEqual(['kit/lib/c.ts', 'kit/lib/utils.ts']);
   });
 
   it.each([

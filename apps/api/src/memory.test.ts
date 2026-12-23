@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import {
@@ -23,6 +24,14 @@ const REPORT_PEAK = `data:text/javascript,${encodeURIComponent(`
   import { isMainThread } from 'node:worker_threads';
   if (isMainThread) process.on('message', () => process.send(process.resourceUsage().maxRSS * 1024));
 `)}`;
+
+// What Railway sets for the server: Railpack's deploy.variables. They tune glibc's malloc, which
+// reads them only as a process starts, so this server has to start with them too.
+const { deploy } = JSON.parse(
+  readFileSync(new URL('../../../railpack.json', import.meta.url), 'utf8'),
+) as {
+  deploy: { variables: Record<string, string> };
+};
 
 /** As many files as the API takes, filling its body limit with components to type-check. */
 function atTheLimits(tone: string): string {
@@ -66,7 +75,7 @@ test('the server stays under 512 MB resident with two at-the-limits jobs running
   const url = `http://127.0.0.1:${port}`;
   const child = spawn(process.execPath, ['--import', REPORT_PEAK, 'apps/api/src/index.ts'], {
     cwd: root,
-    env: { ...process.env, PORT: String(port), SENTRY_DSN: '' },
+    env: { ...process.env, ...deploy.variables, PORT: String(port), SENTRY_DSN: '' },
     stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
   });
 

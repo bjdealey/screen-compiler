@@ -160,39 +160,49 @@ test('diagnostic', async () => {
     MALLOC_TRIM_THRESHOLD_: '131072',
     MALLOC_MMAP_THRESHOLD_: '131072',
   };
-  const pool = ['--no-memory-pool', '--no-memory-pool-share-memory-on-teardown'];
-  const limits = {
-    old: '{"maxOldGenerationSizeMb":160}',
-    new: '{"maxOldGenerationSizeMb":160,"maxYoungGenerationSizeMb":16,"codeRangeSizeMb":64}',
-  };
-  for (const [node, version] of [
-    [process.execPath, '22'],
-    [node26, '26'],
-  ] as const) {
-    for (const [name, value] of Object.entries(limits)) {
-      for (const [envName, env] of [
-        ['', {}],
-        ['+trim', trim],
-      ] as const) {
-        const out = execFileSync(node, [probe, root, `${name}${envName}`, value, bodyFile], {
-          env: { ...process.env, ...env },
+  const limits =
+    '{"maxOldGenerationSizeMb":160,"maxYoungGenerationSizeMb":16,"codeRangeSizeMb":64}';
+  const small = join(directory, 'small.json');
+  writeFileSync(small, body('warn', 1_000));
+  const timed = join(directory, 'timed.mjs');
+  writeFileSync(
+    timed,
+    PROBE.replace(
+      'await Promise.all([a, b].map((w) => new',
+      'const started = Date.now();\nawait Promise.all([a, b].map((w) => new',
+    ).replace(
+      "out.push('peak '",
+      "out.push('job ' + (Date.now() - started) + 'ms');\nout.push('peak '",
+    ),
+  );
+  for (let repeat = 0; repeat < 2; repeat += 1) {
+    for (const [name, flags] of [
+      ['plain', []],
+      ['optsize', ['--optimize-for-size']],
+    ] as const) {
+      const out = execFileSync(
+        process.execPath,
+        [...flags, timed, root, `small-${name}`, limits, small],
+        {
+          env: { ...process.env, ...trim },
           encoding: 'utf8',
-        });
-        process.stderr.write(
-          out
-            .split('\n')
-            .filter((l) => l.startsWith('DIAG'))
-            .join('\n') + '\n',
-        );
-      }
+        },
+      );
+      process.stderr.write(
+        out
+          .split('\n')
+          .filter((l) => l.startsWith('DIAG'))
+          .join('\n') + '\n',
+      );
     }
-    await measure(`server${version}-base`, {}, [], node);
-    await measure(`server${version}-trim`, trim, [], node);
-    if (version === '26') {
-      await measure('server26-pool', {}, pool, node);
-      await measure('server26-trim-pool', trim, pool, node);
-      await measure('server26-trim-pool-optsize', trim, [...pool, '--optimize-for-size'], node);
-    }
-    await measure(`server${version}-trim-optsize`, trim, ['--optimize-for-size'], node);
+  }
+  for (let repeat = 0; repeat < 3; repeat += 1) {
+    await measure(`shipped-${repeat}`, trim, [], process.execPath);
+    await measure(
+      `node26-${repeat}`,
+      trim,
+      ['--no-memory-pool', '--no-memory-pool-share-memory-on-teardown'],
+      node26,
+    );
   }
 }, 500_000);

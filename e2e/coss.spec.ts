@@ -115,8 +115,8 @@ test('the preview fetches only the packages a project uses', async ({ page }) =>
   await place(page, 'Plain');
   await expect(preview(page).getByText('plain')).toBeVisible({ timeout: 30_000 });
   const without = scripts();
-  // The preview and its React.
-  expect(without.map(chunkName)).toEqual(['jsx-runtime', 'preview', 'rolldown-runtime']);
+  // The preview, its React, and packages/shared (`src`).
+  expect(without.map(chunkName)).toEqual(['preview', 'react', 'rolldown-runtime', 'src']);
 
   await paste(page, JOINED);
   await place(page, 'Joined');

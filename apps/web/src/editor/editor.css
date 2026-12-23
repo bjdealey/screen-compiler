@@ -159,38 +159,71 @@
   outline: 2px solid #2563eb;
   background: rgba(37, 99, 235, 0.08);
 }
+.library-head {
+  display: flex;
+  gap: 0.5rem;
+}
 .library h2 {
   margin: 0.75rem 0 0.25rem;
-  font-size: 0.875rem;
-}
-.library input[type='search'] {
-  width: 100%;
-  box-sizing: border-box;
-}
-.library-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  font-weight: 600;
 }
 .library-row {
   padding: 0.25rem 0;
-  border-bottom: 1px solid #e4e4e7;
-  font-size: 0.8125rem;
+  border-bottom: 1px solid var(--border);
+}
+.library-file {
+  display: flex;
+  align-items: center;
 }
 .library-row[draggable='true'] {
+  padding: 0.375rem 0;
   cursor: grab;
 }
-.library-path {
-  word-break: break-all;
-  color: #3f3f46;
+.library-row[draggable='true']:hover {
+  background: var(--accent);
 }
-.library-note,
-.library-empty {
-  margin: 0;
-  color: #52525b;
+.library-path {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+}
+.library-folder {
+  color: var(--muted-foreground);
+}
+.library-folder,
+.library-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The folders give way until none are left, and only then the name. */
+.library-name {
+  flex-shrink: 0;
+  max-width: 100%;
+}
+.library-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  padding: 0.25rem 0;
+}
+.library-form > label,
+.library-form > p {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
+.library-props,
+.library-note {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
 }
 .library-problems {
-  color: #92400e;
+  color: var(--warning-foreground);
+  font-size: 0.75rem;
+}
+.library-error {
+  color: var(--destructive-foreground);
 }
 .screens h2 {
   margin: 0;

@@ -1,10 +1,29 @@
 import { useState } from 'react';
 import type { AppPath, ProjectFile } from '@screen-compiler/shared';
+import { Button } from '../ui/button.tsx';
+import { Empty, EmptyDescription, EmptyTitle } from '../ui/empty.tsx';
+import { Input } from '../ui/fields.tsx';
 import { useEditorStore } from './EditorContext.tsx';
 
 /** The uploaded files by app path, each with rename, move and delete. */
-export function FileList({ files }: { files: ProjectFile[] }) {
-  if (files.length === 0) return <p className="library-empty">No files.</p>;
+export function FileList({
+  files,
+  filtered = false,
+}: {
+  files: ProjectFile[];
+  /** A search is on, so an empty list needn't mean an empty project. */
+  filtered?: boolean;
+}) {
+  if (files.length === 0) {
+    return (
+      <Empty>
+        <EmptyTitle>No files.</EmptyTitle>
+        <EmptyDescription>
+          {filtered ? 'Try another search.' : 'Upload your components to start.'}
+        </EmptyDescription>
+      </Empty>
+    );
+  }
   return (
     <ul className="library-list" aria-label="Files">
       {files.map((file) => (
@@ -37,6 +56,7 @@ function FileRow({ path }: { path: AppPath }) {
     return (
       <li className="library-row">
         <form
+          className="library-form"
           onSubmit={(event) => {
             event.preventDefault();
             save();
@@ -44,17 +64,23 @@ function FileRow({ path }: { path: AppPath }) {
         >
           <label>
             New path for {path}
-            <input
+            <Input
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
               spellCheck={false}
             />
           </label>
-          <button type="submit">Save</button>
-          <button type="button" onClick={close}>
+          <Button type="submit" size="xs">
+            Save
+          </Button>
+          <Button variant="outline" size="xs" onClick={close}>
             Cancel
-          </button>
-          {error ? <p role="alert">{error}</p> : null}
+          </Button>
+          {error ? (
+            <p role="alert" className="library-error">
+              {error}
+            </p>
+          ) : null}
         </form>
       </li>
     );
@@ -63,10 +89,11 @@ function FileRow({ path }: { path: AppPath }) {
   if (mode === 'delete') {
     return (
       <li className="library-row">
-        <div role="group" aria-label={`Confirm delete of ${path}`}>
+        <div className="library-form" role="group" aria-label={`Confirm delete of ${path}`}>
           <p>Delete {path}? You can undo this.</p>
-          <button
-            type="button"
+          <Button
+            variant="destructive"
+            size="xs"
             onClick={() => {
               const result = store.removeFile(path);
               if (result.ok) close();
@@ -74,21 +101,26 @@ function FileRow({ path }: { path: AppPath }) {
             }}
           >
             Delete
-          </button>
-          <button type="button" onClick={close}>
+          </Button>
+          <Button variant="outline" size="xs" onClick={close}>
             Cancel
-          </button>
-          {error ? <p role="alert">{error}</p> : null}
+          </Button>
+          {error ? (
+            <p role="alert" className="library-error">
+              {error}
+            </p>
+          ) : null}
         </div>
       </li>
     );
   }
 
   return (
-    <li className="library-row">
-      <span className="library-path">{path}</span>
-      <button
-        type="button"
+    <li className="library-row library-file">
+      <FilePath path={path} />
+      <Button
+        variant="ghost"
+        size="xs"
         aria-label={`Rename or move ${path}`}
         onClick={() => {
           setDraft(path);
@@ -96,10 +128,26 @@ function FileRow({ path }: { path: AppPath }) {
         }}
       >
         Rename
-      </button>
-      <button type="button" aria-label={`Delete ${path}`} onClick={() => setMode('delete')}>
+      </Button>
+      <Button
+        variant="ghost"
+        size="xs"
+        aria-label={`Delete ${path}`}
+        onClick={() => setMode('delete')}
+      >
         Delete
-      </button>
+      </Button>
     </li>
+  );
+}
+
+/** A path on one line. When it doesn't fit, its folders are cut short before its file name is. */
+export function FilePath({ path }: { path: AppPath }) {
+  const nameAt = path.lastIndexOf('/') + 1;
+  return (
+    <span className="library-path" title={path}>
+      <span className="library-folder">{path.slice(0, nameAt)}</span>
+      <span className="library-name">{path.slice(nameAt)}</span>
+    </span>
   );
 }

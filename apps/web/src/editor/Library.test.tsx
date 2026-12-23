@@ -240,6 +240,40 @@ describe('components', () => {
   });
 });
 
+describe('the look of the lists', () => {
+  test('a path that is cut short is whole in its title', () => {
+    setup();
+    for (const row of within(screen.getByRole('list', { name: 'Files' })).getAllByRole(
+      'listitem',
+    )) {
+      const path = row.querySelector('.library-path')!;
+      expect(path.getAttribute('title')).toBe(path.textContent);
+    }
+  });
+
+  test('only the button that confirms a delete looks destructive', () => {
+    setup();
+    const destructive = () =>
+      screen.getAllByRole('button').filter((b) => b.classList.contains('bg-destructive'));
+    expect(destructive()).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete src/index.css' }));
+    expect(destructive().map((b) => b.textContent)).toEqual(['Delete']);
+  });
+
+  test('an empty list says what to do next, which differs during a search', () => {
+    const store = createEditorStore({ ...project(), files: [] });
+    render(
+      <EditorStoreProvider store={store}>
+        <Library />
+      </EditorStoreProvider>,
+    );
+    expect(screen.getByText('Upload your components to start.')).toBeTruthy();
+    expect(screen.getByText(/Upload a .tsx file/)).toBeTruthy();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'zzz' } });
+    expect(screen.getAllByText('Try another search.')).toHaveLength(2);
+  });
+});
+
 describe('search', () => {
   const search = (value: string) =>
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search the library' }), {

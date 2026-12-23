@@ -123,6 +123,29 @@ describe('the outline', () => {
     ]);
   });
 
+  test('adds the file’s name where components share a name, in the outline and the picker', () => {
+    const particle = (file: string): ComponentSpec => ({
+      ...spec('Particle', 'none'),
+      ref: { file: `src/components/${file}`, exportName: 'default' },
+    });
+    const one = particle('p-accordion-1.tsx');
+    const store = setup(group('r', [{ ...button('p'), component: one.ref }, button('a')]));
+    const show = (components: ComponentSpec[]) =>
+      act(() => store.setAnalysis({ components, modules: [], styles: [], diagnostics: [] }));
+    const options = () =>
+      within(screen.getByLabelText('Component to add'))
+        .getAllByRole('option')
+        .map((option) => option.textContent);
+
+    show([one, spec('Button', 'none')]);
+    expect([item('p').textContent, ...options()]).toEqual(['Particle', 'Particle', 'Button']);
+
+    show([one, particle('Untitled.tsx'), spec('Button', 'none')]);
+    expect(item('p').textContent).toBe('Particle (p-accordion-1)');
+    expect(item('a').textContent).toBe('Button');
+    expect(options()).toEqual(['Particle (p-accordion-1)', 'Particle (Untitled)', 'Button']);
+  });
+
   test('names a group by its direction and flags a missing component', () => {
     setup(
       group('r', [

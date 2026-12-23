@@ -11,6 +11,7 @@ import {
   type ApiError,
 } from '@screen-compiler/shared';
 import { createApp, requestBody, type AppOptions } from './app.ts';
+import { DEBUG_SENTRY_MESSAGE } from './routes/debugSentry.ts';
 
 describe('/healthz', () => {
   test('reports the release it runs, and is never cached', async () => {
@@ -407,5 +408,43 @@ describe('/api rate limit', () => {
       expect((await app.request('/api', { headers: as('1.1.1.1') })).status).toBe(404);
     }
     expect((await app.request('/api', { headers: as('1.1.1.1') })).status).toBe(429);
+  });
+});
+
+describe('GET /api/debug-sentry', () => {
+  function debugApp(environment: string) {
+    const errors: unknown[] = [];
+    const app = createApp({
+      release: { ...dev, environment },
+      onError: (error) => errors.push(error),
+    });
+    return { app, errors };
+  }
+
+  test.each(['staging', 'development'])(
+    'throws the marker error through onError in %s, and answers 500 INTERNAL_ERROR',
+    async (environment) => {
+      const { app, errors } = debugApp(environment);
+      const res = await app.request('/api/debug-sentry', { headers: JSON_HEADERS });
+      expect(res.status).toBe(500);
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      expect(((await res.json()) as ApiError).error.code).toBe('INTERNAL_ERROR');
+      expect(errors).toEqual([new Error(DEBUG_SENTRY_MESSAGE)]);
+    },
+  );
+
+  test('is not mounted in production', async () => {
+    const { app, errors } = debugApp('production');
+    const res = await app.request('/api/debug-sentry', { headers: JSON_HEADERS });
+    expect(res.status).toBe(404);
+    expect(((await res.json()) as ApiError).error.code).toBe('NOT_FOUND');
+    expect(errors).toEqual([]);
+  });
+
+  test('is behind the same checks as the rest of /api', async () => {
+    const { app, errors } = debugApp('staging');
+    const res = await app.request('/api/debug-sentry');
+    expect(res.status).toBe(409);
+    expect(errors).toEqual([]);
   });
 });

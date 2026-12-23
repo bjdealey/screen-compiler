@@ -19,6 +19,7 @@ import {
   type RequestLimits,
 } from './limits.ts';
 import { analyzeRoute } from './routes/analyze.ts';
+import { debugSentryRoute } from './routes/debugSentry.ts';
 import { exportRoute } from './routes/export.ts';
 
 /** What the app needs of the worker pool. */
@@ -184,6 +185,9 @@ export function createApp({
   app.use('/api/*', requestLog);
   app.use('/api/*', apiGuard);
   app.use('/api/*', apiChecks);
+
+  // Staging and local runs only: anyone could use it to fill production's Sentry quota.
+  if (release.environment !== 'production') app.get('/api/debug-sentry', debugSentryRoute);
 
   if (pool) {
     app.post('/api/analyze', analyzeRoute(pool));

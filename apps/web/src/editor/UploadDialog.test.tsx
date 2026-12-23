@@ -169,6 +169,12 @@ describe('keyboard', () => {
 });
 
 describe('focus after an upload', () => {
+  // Focus moves in an effect, which can run just after the result's text appears.
+  const focusOnResult = () =>
+    waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByLabelText('Upload result'));
+    });
+
   test('moves into the dialog on the result, and Escape still closes it', async () => {
     const store = createEditorStore(project());
     let closed = 0;
@@ -182,9 +188,8 @@ describe('focus after an upload', () => {
     choose('Upload files', [new File(['x'], 'A.tsx')]);
     await screen.findByText('Added 1 file.');
     expect(input.disabled).toBe(false);
-    const dialog = screen.getByRole('dialog');
-    expect(dialog.contains(document.activeElement)).toBe(true);
-    expect(document.activeElement).toBe(screen.getByLabelText('Upload result'));
+    await focusOnResult();
+    expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true);
     fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
     expect(closed).toBe(1);
   });
@@ -196,7 +201,7 @@ describe('focus after an upload', () => {
     fireEvent.change(screen.getByLabelText('Target folder'), { target: { value: '../x' } });
     choose('Upload files', [new File(['x'], 'B.tsx')]);
     await screen.findByRole('alert');
-    expect(document.activeElement).toBe(screen.getByLabelText('Upload result'));
+    await focusOnResult();
   });
 
   test('the status paragraph stays mounted between results', async () => {

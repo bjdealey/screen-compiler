@@ -1,7 +1,10 @@
 import {
   defaultSettings,
+  type AnalyzeRequest,
   type CompiledModule,
+  type CompiledStyle,
   type ComponentRef,
+  type ComponentSpec,
   type NodeId,
   type Screen,
 } from '@screen-compiler/shared';
@@ -13,6 +16,7 @@ import { compileModules, unresolvedImportsOf } from '../../../api/src/analyze/mo
 import { analyzeStyles } from '../../../api/src/analyze/styles.ts';
 import { screenFile } from '../../../api/src/export/screenFile.ts';
 import { createLoader, type LoadMessage } from './loader.ts';
+import { loadPackages, packagesOf } from './packages.ts';
 import { screenElement } from './render.tsx';
 
 // What the markup parity test needs: the markup of a screen's compiled export, and of its clean
@@ -31,12 +35,6 @@ exports.weeksToDays = function (weeks) {
 };
 `;
 const OUTSIDE_PACKAGES: Record<string, string> = { 'date-fns': DATE_FNS_PATH };
-
-const settings = defaultSettings();
-const request = fixtureRequest();
-const { styles } = analyzeStyles(request.files, request.assetPaths, request.aliases);
-const { components } = findComponents(request);
-const assets = Object.fromEntries(request.assetPaths.map((path) => [path, `/${path}`]));
 
 /** Gives every import of an outside package the stand-in module. */
 function withOutsidePackages(modules: CompiledModule[]): CompiledModule[] {
@@ -57,14 +55,20 @@ function withOutsidePackages(modules: CompiledModule[]): CompiledModule[] {
   return [...provided, { path: DATE_FNS_PATH, code: DATE_FNS_CODE, imports: {} }];
 }
 
+interface Analyzed {
+  request: AnalyzeRequest;
+  styles: CompiledStyle[];
+  components: ComponentSpec[];
+}
+
 export interface ParityResult {
   /** The export's file, as the API writes it. */
   exportSource: string;
   /** Whatever went wrong while loading or rendering, on either side. Empty when all is well. */
   errors: string[];
-  /** `renderToStaticMarkup` of the clean preview. */
+  /** `renderToStaticMarkup` of the clean preview, with its generated ids renumbered. */
   preview: string;
-  /** `renderToStaticMarkup` of the compiled export. */
+  /** The same of the compiled export. */
   exported: string;
 }
 
@@ -75,14 +79,49 @@ export interface ParityOptions {
   changePreview?(screen: Screen): Screen;
 }
 
-/** What the preview draws in place of a component it can't run. */
-const FALLBACK_MARKS = ['data-placeholder', 'data-render-error', 'data-missing-component'];
+/**
+ * What the preview draws in place of a component it can't run. A placeholder's mark has the
+ * component's name; Base UI has a `data-placeholder` of its own, which is empty.
+ */
+const FALLBACK_MARK = /\s(data-placeholder(?=="[^"])|data-render-error|data-missing-component)="/;
+
+/** React's generated ids, which Base UI puts inside its own. */
+const GENERATED_ID = /_[rR]_[0-9a-zA-Z]+_/g;
+
+/**
+ * The markup with React's generated ids numbered in order of appearance. They come from a
+ * component's place in the React tree, and the preview has wrappers there that the export doesn't.
+ * An id that is used twice, as by a label and its input, still has to be on both sides alike.
+ */
+export function renumberIds(markup: string): string {
+  const numbers = new Map<string, string>();
+  return markup.replace(GENERATED_ID, (id) => {
+    const known = numbers.get(id) ?? `_id${numbers.size + 1}_`;
+    numbers.set(id, known);
+    return known;
+  });
+}
+
+export type ParityCheck = (screen: Screen, options?: ParityOptions) => Promise<ParityResult>;
+
+/** A parity check of screens built from the files in `request`. */
+export function parityCheck(request: AnalyzeRequest): ParityCheck {
+  const { styles } = analyzeStyles(request.files, request.assetPaths, request.aliases);
+  const { components } = findComponents(request);
+  return (screen, options = {}) => compare({ request, styles, components }, screen, options);
+}
 
 /**
  * The markup of `screen` from its compiled export and from the clean preview. The export is
- * compiled together with the fixture files, so its imports resolve as they would in an app.
+ * compiled together with the project's files, so its imports resolve as they would in an app.
  */
-export async function parityOf(screen: Screen, options: ParityOptions = {}): Promise<ParityResult> {
+async function compare(
+  { request, styles, components }: Analyzed,
+  screen: Screen,
+  options: ParityOptions,
+): Promise<ParityResult> {
+  const settings = { ...defaultSettings(), aliases: request.aliases };
+  const assets = Object.fromEntries(request.assetPaths.map((path) => [path, `/${path}`]));
   const file = await screenFile(settings, screen);
   const exportSource = options.changeExport?.(file.content) ?? file.content;
   const modules = withOutsidePackages(
@@ -107,9 +146,11 @@ export async function parityOf(screen: Screen, options: ParityOptions = {}): Pro
     ].map((spec) => ({ ...spec, unresolvedImports: unresolvedImportsOf(spec.ref.file, modules) })),
     tailwind: false,
   };
-  const loader = createLoader(message, {
-    post: (posted) => errors.push(JSON.stringify(posted)),
-  });
+  const loader = createLoader(
+    message,
+    { post: (posted) => errors.push(JSON.stringify(posted)) },
+    await loadPackages(packagesOf(modules)),
+  );
 
   const loaded = loader.component(exportRef);
   if (loaded.kind !== 'component') {
@@ -133,8 +174,17 @@ export async function parityOf(screen: Screen, options: ParityOptions = {}): Pro
       onError,
     ),
   );
-  for (const mark of FALLBACK_MARKS) {
-    if (exported.includes(mark) || preview.includes(mark)) errors.push(`${mark} in the markup`);
+  for (const markup of [exported, preview]) {
+    const mark = FALLBACK_MARK.exec(markup)?.[1];
+    if (mark !== undefined) errors.push(`${mark} in the markup`);
   }
-  return { exportSource, errors, preview, exported };
+  return {
+    exportSource,
+    errors,
+    preview: renumberIds(preview),
+    exported: renumberIds(exported),
+  };
 }
+
+/** The parity check of the screens in `fixtures/screens`. */
+export const parityOf: ParityCheck = parityCheck(fixtureRequest());

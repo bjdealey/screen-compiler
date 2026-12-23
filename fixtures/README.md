@@ -37,6 +37,14 @@ preview at the same frame size (at most 0.1% of pixels may differ). The `outside
 isn't compared: its preview draws a placeholder for `date-fns`, which the markup parity test covers
 with a stand-in.
 
+## The coss fixture
+
+`fixtures/coss` is a project of its own, because coss's theme restyles the whole page. `components`
+holds particles as coss's site gives them (MIT, see `LICENSE`), and `screen.json` places them.
+`fixture.ts` adds the coss files they import and the theme, from the editor's own copy, as the
+library's button does. `build.mjs` builds its export as a second app, `fixtures/app/coss`, served at
+`/coss/index.html`. The markup and visual parity checks and the export's type check all use it.
+
 ## How to read the tables
 
 - **Kind** is the prop's kind from the spec. **Req** is `yes` for a required prop.

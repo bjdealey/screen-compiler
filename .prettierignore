@@ -14,3 +14,5 @@ fixtures/components/Broken.tsx
 fixtures/components/styles/tailwind.css
 # Written by scripts/vendor-coss.mjs
 apps/web/src/coss/registry.json
+# coss's own files, as its site gives them
+fixtures/coss/components/

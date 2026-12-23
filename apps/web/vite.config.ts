@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { release } from '../../scripts/release.ts';
@@ -9,7 +10,7 @@ import { release } from '../../scripts/release.ts';
 const current = release();
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), tailwindcss()],
   build: {
     sourcemap: 'hidden',
     // The manifest lets scripts/bundle-size.mjs follow every chunk /preview.html can load.

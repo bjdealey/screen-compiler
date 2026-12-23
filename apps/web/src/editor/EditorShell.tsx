@@ -16,7 +16,6 @@ import { useAnalysis } from './useAnalysis.ts';
 import { Canvas } from '../canvas/Canvas.tsx';
 import { useSaveWarning, useTabState } from './usePersistenceState.ts';
 import { useUndoShortcuts } from './useUndoShortcuts.ts';
-import './editor.css';
 
 export interface EditorShellProps {
   store: EditorStore;

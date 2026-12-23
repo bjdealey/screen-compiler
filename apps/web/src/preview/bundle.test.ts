@@ -140,6 +140,41 @@ describe('the preview bundle', () => {
     });
   }, 60_000);
 
+  it('holds nothing of the editor’s design: no stylesheet, no src/ui, no Base UI', async () => {
+    const chunks = await buildWeb();
+    const DESIGN = /[\\/]src[\\/]ui[\\/]|[\\/]@base-ui[\\/]|[\\/]tailwind-merge[\\/]/;
+    const idsOf = (name: string) => {
+      const entry = chunks.find((c) => c.isEntry && c.name === name);
+      expect(entry, `a chunk for the ${name} entry`).toBeDefined();
+      return reachableFrom(entry!, chunks).flatMap((c) => c.moduleIds);
+    };
+    expect(idsOf('preview').filter((id) => DESIGN.test(id))).toEqual([]);
+    // The matcher can see the design: the editor holds it.
+    const editor = idsOf('main');
+    expect(editor.some((id) => /[\\/]src[\\/]ui[\\/]button\.tsx/.test(id))).toBe(true);
+    expect(editor.some((id) => /[\\/]@base-ui[\\/]/.test(id))).toBe(true);
+
+    await withBuiltDist((dist) => {
+      const STYLESHEET = /<link[^>]*rel="stylesheet"/;
+      expect(readFileSync(join(dist, 'preview.html'), 'utf8')).not.toMatch(STYLESHEET);
+      expect(readFileSync(join(dist, 'index.html'), 'utf8')).toMatch(STYLESHEET);
+      const manifest = JSON.parse(
+        readFileSync(join(dist, '.vite/manifest.json'), 'utf8'),
+      ) as Record<string, { css?: string[] }>;
+      expect(manifest['preview.html']?.css ?? []).toEqual([]);
+    });
+  }, 60_000);
+
+  // The design's own limit, inside the 250 kB budget (spec/SPEC-editor-design.md).
+  it('leaves the editor’s initial JS at or under 215 kB gzipped', async () => {
+    await withBuiltDist((dist) => {
+      const line = bundleSize.check(dist).lines.find((l) => l.includes('editor (/)'));
+      const size = Number(/([\d.]+) kB gzipped/.exec(line ?? '')?.[1]);
+      expect(size, line).toBeGreaterThan(0);
+      expect(size, line).toBeLessThanOrEqual(215);
+    });
+  }, 60_000);
+
   // With no icon named, a browser asks for /favicon.ico when the page is opened directly. The
   // preview's policy (img-src data: blob:) blocks that, and Firefox logs it as a console error.
   it('names an empty data: icon in its head, so no /favicon.ico is asked for', async () => {

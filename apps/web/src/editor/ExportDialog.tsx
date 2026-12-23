@@ -3,6 +3,7 @@ import type { Diagnostic, ExportResponse } from '@screen-compiler/shared';
 import { exportScreen, type ExportResult } from '../api/client.ts';
 import { saveTextFile } from '../project/projectFileActions.ts';
 import { reportError } from '../sentry.ts';
+import { Button } from '../ui/button.tsx';
 import { useEditorState, useEditorStore, useReadOnly } from './EditorContext.tsx';
 
 const OUTDATED_MESSAGE = 'This editor is out of date. Reload the page to keep working.';
@@ -12,15 +13,15 @@ export function ExportButton({ ref, onClick }: { ref: Ref<HTMLButtonElement>; on
   const hasScreen = useEditorState((s) => s.currentScreenId !== null);
   const readOnly = useReadOnly();
   return (
-    <button
+    <Button
       ref={ref}
-      type="button"
+      size="sm"
       aria-haspopup="dialog"
       disabled={readOnly || !hasScreen}
       onClick={onClick}
     >
       Export
-    </button>
+    </Button>
   );
 }
 

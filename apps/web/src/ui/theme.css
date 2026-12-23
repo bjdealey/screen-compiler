@@ -26,6 +26,9 @@
   --color-sidebar: var(--sidebar);
   --color-ring: var(--ring);
   --color-input: var(--input);
+  --color-selection: var(--selection);
+  --color-selection-muted: var(--selection-muted);
+  --color-selection-foreground: var(--selection-foreground);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
@@ -77,6 +80,10 @@
   --border: --alpha(var(--color-black) / 8%);
   --input: var(--color-neutral-500); /* coss: 10% black, 1.25:1 */
   --ring: var(--color-blue-600); /* coss: neutral-400, 2.58:1 */
+  /* Not coss: blue means "selected" everywhere in the editor. */
+  --selection: var(--color-blue-600);
+  --selection-muted: var(--color-blue-100);
+  --selection-foreground: var(--color-blue-800);
   --sidebar: var(--color-neutral-50);
   --sidebar-foreground: color-mix(in srgb, var(--color-neutral-800) 64%, var(--sidebar));
   --sidebar-border: --alpha(var(--color-black) / 6%);

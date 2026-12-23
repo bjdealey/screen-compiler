@@ -157,7 +157,6 @@
 /* A drop that was refused: the message has the column's width, less a margin. */
 .canvas > .canvas-problem {
   flex-shrink: 0;
-  width: auto;
   margin: 0.5rem 0.75rem 0;
 }
 .preview-problems {

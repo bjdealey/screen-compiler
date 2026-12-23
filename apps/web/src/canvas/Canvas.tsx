@@ -164,7 +164,7 @@ export function Canvas() {
         </Button>
       </div>
       {dropProblem ? (
-        <Alert variant="error" className="canvas-problem">
+        <Alert variant="error" className="canvas-problem w-auto">
           {dropProblem}
         </Alert>
       ) : null}

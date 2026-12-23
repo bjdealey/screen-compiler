@@ -77,7 +77,7 @@ function TextSetting({
         id={id}
         type="text"
         value={text}
-        aria-invalid={error !== null}
+        aria-invalid={error !== null || undefined}
         aria-describedby={
           [hint ? `${id}-hint` : '', error ? `${id}-error` : ''].filter(Boolean).join(' ') ||
           undefined
@@ -137,7 +137,7 @@ function AliasesSetting({
               aria-label={`Alias ${i + 1} prefix`}
               type="text"
               value={row.prefix}
-              aria-invalid={error !== null}
+              aria-invalid={error !== null || undefined}
               onChange={(e) =>
                 edit(rows.map((r, j) => (j === i ? { ...r, prefix: e.target.value } : r)))
               }
@@ -148,7 +148,7 @@ function AliasesSetting({
               aria-label={`Alias ${i + 1} folder`}
               type="text"
               value={row.target}
-              aria-invalid={error !== null}
+              aria-invalid={error !== null || undefined}
               onChange={(e) =>
                 edit(rows.map((r, j) => (j === i ? { ...r, target: e.target.value } : r)))
               }

@@ -115,6 +115,12 @@ describe('analysis schemas', () => {
     );
   });
 
+  it('takes only the packages on the list', () => {
+    const parse = (name: string) => resolvedImportSchema.safeParse({ kind: 'package', name });
+    expect(parse('clsx').success).toBe(true);
+    expect(parse('left-pad').success).toBe(false);
+  });
+
   it('validates compiled modules and styles', () => {
     expect(compiledModuleSchema.safeParse(response.modules[0]).success).toBe(true);
     expect(compiledModuleSchema.safeParse({ ...response.modules[0], path: '/abs' }).success).toBe(

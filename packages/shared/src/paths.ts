@@ -1,3 +1,4 @@
+import { isPreviewPackage } from './previewPackages.ts';
 import type { CompiledModule, CompiledStyle, MissingImport, ResolvedImport } from './api.ts';
 import {
   appPathSchema,
@@ -146,7 +147,8 @@ function findFile(candidate: AppPath | null, filePaths: ReadonlySet<AppPath>): A
 
 /**
  * Resolves an import specifier the way the preview does, in order: React, relative path, alias,
- * then exact file, `.tsx`, `.ts`, `.css`, `/index.tsx`, `/index.ts`; anything else is external.
+ * then exact file, `.tsx`, `.ts`, `.css`, `/index.tsx`, `/index.ts`, then one of the preview's own
+ * packages; anything else is external.
  * A relative or alias specifier that finds nothing names a missing file; the rest name a package.
  * Paths compare case-sensitively.
  */
@@ -184,6 +186,7 @@ export function resolveImport(
     const found = findFile(candidate, filePaths);
     if (found !== null) return { kind: 'file', path: found };
   }
+  if (isPreviewPackage(specifier)) return { kind: 'package', name: specifier };
   return { kind: 'external', missing };
 }
 

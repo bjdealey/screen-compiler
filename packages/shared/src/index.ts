@@ -18,4 +18,5 @@ export * from './project.ts';
 export * from './projectFile.ts';
 export * from './messages.ts';
 export * from './paths.ts';
+export * from './previewPackages.ts';
 export * from './layout.ts';

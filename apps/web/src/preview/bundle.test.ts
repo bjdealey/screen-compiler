@@ -61,6 +61,7 @@ async function withBuiltDist<T>(fn: (dist: string) => Promise<T> | T): Promise<T
   }
 }
 
+const PACKAGE_LOADERS = /[\\/]src[\\/]preview[\\/]packageLoaders\.ts$/;
 const TAILWIND_RUNTIME = /[\\/]@tailwindcss[\\/]browser[\\/]/;
 
 // Whether the chunk called `file` is exactly the Tailwind runtime: every module in it comes from
@@ -109,10 +110,11 @@ describe('the preview bundle', () => {
     expect(moduleIds.filter((id) => /[\\/]@sentry[\\/]|[\\/]src[\\/]sentry\.ts/.test(id))).toEqual(
       [],
     );
-    // Dynamic imports are not in `imports`: the only one allowed is the Tailwind runtime.
-    expect(reached.flatMap((c) => c.dynamicImports).filter((f) => !isTailwind(f, chunks))).toEqual(
-      [],
-    );
+    // Dynamic imports are not in `imports`: the only ones allowed are the Tailwind runtime and the
+    // loaders of the packages the preview has for uploaded components.
+    const loaders = chunks.find((c) => PACKAGE_LOADERS.test(c.facadeModuleId ?? ''));
+    expect(loaders, 'a chunk for the package loaders').toBeDefined();
+    expect(dynamic.filter((f) => !isTailwind(f, chunks) && f !== loaders!.fileName)).toEqual([]);
   }, 30_000);
 
   it('keeps the Tailwind runtime out of the preview budget, loaded only on demand', async () => {
@@ -142,7 +144,9 @@ describe('the preview bundle', () => {
 
   it('holds nothing of the editor’s design: no stylesheet, no src/ui, no Base UI', async () => {
     const chunks = await buildWeb();
-    const DESIGN = /[\\/]src[\\/]ui[\\/]|[\\/]@base-ui[\\/]|[\\/]tailwind-merge[\\/]/;
+    // The preview has packages like these for uploaded components, fetched only when one needs them.
+    const DESIGN =
+      /[\\/]src[\\/]ui[\\/]|[\\/]@base-ui[\\/]|[\\/]tailwind-merge[\\/]|[\\/]lucide-react[\\/]/;
     const idsOf = (name: string) => {
       const entry = chunks.find((c) => c.isEntry && c.name === name);
       expect(entry, `a chunk for the ${name} entry`).toBeDefined();

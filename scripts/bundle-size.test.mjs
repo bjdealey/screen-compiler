@@ -46,6 +46,26 @@ describe('reachableChunks', () => {
     expect(reachableChunks(manifest, 'preview.html')).toEqual({
       files: ['assets/p.js', 'assets/s.js', 'assets/dyn.js'],
       tailwind: ['assets/tw.js'],
+      packages: [],
+      missing: [],
+    });
+  });
+
+  test("sets apart what only the preview's package loaders reach", () => {
+    const loaders = 'src/preview/packageLoaders.ts';
+    const manifest = {
+      'preview.html': { file: 'assets/p.js', dynamicImports: [loaders, 'own'] },
+      own: { file: 'assets/own.js', src: 'src/own.ts', imports: ['_shared'] },
+      _shared: { file: 'assets/shared.js' },
+      [loaders]: { file: 'assets/loaders.js', src: loaders, dynamicImports: ['_lib'] },
+      _lib: { file: 'assets/lib.js', imports: ['_shared', '_only-lib'] },
+      '_only-lib': { file: 'assets/only-lib.js' },
+    };
+    // The page reaches `_shared` on its own as well, so it stays with the page.
+    expect(reachableChunks(manifest, 'preview.html')).toEqual({
+      files: ['assets/p.js', 'assets/own.js', 'assets/shared.js'],
+      tailwind: [],
+      packages: ['assets/loaders.js', 'assets/lib.js', 'assets/only-lib.js'],
       missing: [],
     });
   });
@@ -138,17 +158,33 @@ describe('check', () => {
 
     test('does not exempt a chunk just for having "tailwind" in its name', () => {
       const manifest = {
-        'preview.html': { ...entry, dynamicImports: ['node_modules/tailwind-merge/index.js'] },
-        'node_modules/tailwind-merge/index.js': {
-          file: 'assets/tailwind-merge-abc.js',
-          src: 'node_modules/tailwind-merge/index.js',
-        },
+        'preview.html': { ...entry, dynamicImports: ['src/tailwind.ts'] },
+        'src/tailwind.ts': { file: 'assets/tailwind-abc.js', src: 'src/tailwind.ts' },
       };
       const dir = withPreview(manifest, {
         'assets/p.js': 'x',
-        'assets/tailwind-merge-abc.js': randomBytes(151 * KB),
+        'assets/tailwind-abc.js': randomBytes(151 * KB),
       });
       expect(check(dir).ok).toBe(false);
+    });
+
+    test('gives the packages it loads on demand a budget of their own', () => {
+      const lib = 'src/preview/packageLoaders.ts';
+      const manifest = {
+        'preview.html': { ...entry, dynamicImports: [lib] },
+        [lib]: { file: 'assets/lib.js', src: lib },
+      };
+      const sized = (/** @type {number} */ size) =>
+        check(
+          withPreview(manifest, {
+            'assets/p.js': randomBytes(100 * KB),
+            'assets/lib.js': randomBytes(size * KB),
+          }),
+        );
+      expect(sized(300).ok).toBe(true);
+      const over = sized(401);
+      expect(over.ok).toBe(false);
+      expect(over.lines.join('\n')).toMatch(/ok {3}preview \(.*\n.*FAIL preview packages/);
     });
 
     test('fails when the manifest is missing or lacks the preview', () => {

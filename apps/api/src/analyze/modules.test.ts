@@ -205,26 +205,26 @@ describe('unresolvedImportsOf', () => {
     'src/A.tsx': "import { b } from './b';\nexport const A = () => <p>{b}</p>;",
     'src/b.ts': "import { c } from './c';\nexport const b = c;",
     'src/c.ts':
-      "import clsx from 'clsx';\nimport { a } from './b';\nexport const c = clsx('x') + a;",
+      "import pad from 'left-pad';\nimport { a } from './b';\nexport const c = pad('x') + a;",
     'src/Plain.tsx': "import './s.css';\nexport const Plain = () => <p />;",
   };
   const modules = modulesOf(files, ['src/logo.svg']).map((module) => module);
 
   it('finds an outside package imported through another uploaded file, even in a cycle', () => {
-    expect(unresolvedImportsOf('src/A.tsx', modules)).toEqual(['clsx']);
-    expect(unresolvedImportsOf('src/b.ts', modules)).toEqual(['clsx']);
+    expect(unresolvedImportsOf('src/A.tsx', modules)).toEqual(['left-pad']);
+    expect(unresolvedImportsOf('src/b.ts', modules)).toEqual(['left-pad']);
   });
 
   it('says whether a file or a package is missing in each problem', () => {
     const missing = new Map([
       ['@/gone', 'file' as const],
-      ['clsx', 'package' as const],
+      ['left-pad', 'package' as const],
     ]);
-    const [file, pkg] = unresolvedImportProblems(['@/gone', 'clsx'], missing);
+    const [file, pkg] = unresolvedImportProblems(['@/gone', 'left-pad'], missing);
     expect(file?.message).toBe(
       'The file "@/gone" isn\'t in the project, so the preview shows a placeholder.',
     );
-    expect(pkg?.message).toContain('The preview doesn\'t have the package "clsx"');
+    expect(pkg?.message).toContain('The preview doesn\'t have the package "left-pad"');
   });
 
   it('is empty for a module whose imports all resolve', () => {
@@ -263,7 +263,7 @@ describe('unresolvedImportsOf', () => {
       aliases: [],
     });
     const a = components.find((component) => component.name === 'A');
-    expect(a?.unresolvedImports).toEqual(['clsx']);
+    expect(a?.unresolvedImports).toEqual(['left-pad']);
     expect(a?.problems.map((problem) => problem.code)).toEqual(['UNRESOLVED_IMPORT']);
     expect(components.find((c) => c.name === 'Plain')?.unresolvedImports).toEqual([]);
   });

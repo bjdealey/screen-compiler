@@ -13,7 +13,8 @@ import {
 import { Component, createElement, Fragment, type ElementType, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { createMessageHandler, messageOf, type Loader } from './loader.ts';
+import { messageOf } from './errors.ts';
+import { createMessageHandler, type Loader } from './loader.ts';
 import type { StyleStarter } from './styles.ts';
 import { measureNodes, observedElements } from './measure.ts';
 

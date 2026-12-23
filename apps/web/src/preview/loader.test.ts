@@ -4,7 +4,8 @@ import * as React from 'react';
 import * as ReactDom from 'react-dom';
 import * as JsxRuntime from 'react/jsx-runtime';
 import { describe, expect, it, vi } from 'vitest';
-import { createLoader, createMessageHandler, type LoadMessage } from './loader.ts';
+import { createLoader, createMessageHandler, type Loader, type LoadMessage } from './loader.ts';
+import type { LoadedPackages } from './packages.ts';
 
 function loadMessage(overrides: Partial<LoadMessage> = {}): LoadMessage {
   return {
@@ -393,6 +394,66 @@ describe('createMessageHandler', () => {
     handle(baseline('exports.default = 1;'));
     expect(onLoaded).toHaveBeenCalledTimes(1);
     expect(post).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('preview packages', () => {
+  const usesClsx = mod('a.tsx', `exports.default = require('clsx').clsx;`, {
+    clsx: { kind: 'package', name: 'clsx' },
+  });
+  const plain = mod('b.tsx', `exports.default = 'b';`);
+  const message = loadMessage({
+    modules: [usesClsx, plain],
+    components: [spec('a.tsx', 'A'), spec('b.tsx', 'B')],
+  });
+  const clsx = () => 'joined';
+
+  it('are fetched before any module runs, and only the ones a module imports', async () => {
+    const onLoaded = vi.fn<(loader: Loader) => void>();
+    const fetched: string[][] = [];
+    let arrive = (_: LoadedPackages): void => {};
+    const handle = createMessageHandler({ post: vi.fn() }, onLoaded, undefined, (names) => {
+      fetched.push([...names]);
+      return new Promise((resolve) => (arrive = resolve));
+    });
+    handle(message);
+    handle(message);
+    await Promise.resolve();
+    expect(fetched).toEqual([['clsx']]);
+    expect(onLoaded).not.toHaveBeenCalled();
+
+    arrive(new Map([['clsx', { exports: { clsx } }]]));
+    await vi.waitFor(() => expect(onLoaded).toHaveBeenCalledTimes(1));
+    expect(onLoaded.mock.calls[0]![0].component(ref('a.tsx'))).toEqual({
+      kind: 'component',
+      component: clsx,
+    });
+  });
+
+  it('apply the global styles at once, without waiting', () => {
+    const startStyles = vi.fn(() => () => {});
+    createMessageHandler(
+      { post: vi.fn() },
+      vi.fn(),
+      startStyles,
+      () => new Promise(() => {}),
+    )(message);
+    expect(startStyles).toHaveBeenCalledTimes(1);
+  });
+
+  it('that fail are reported once by name, and stop only what needs them', () => {
+    const posted: PreviewToEditor[] = [];
+    const loader = createLoader(
+      message,
+      { post: (m) => posted.push(m) },
+      new Map([['clsx', { error: "The package 'clsx' couldn't be loaded: offline" }]]),
+    );
+    expect(loader.component(ref('b.tsx'))).toEqual({ kind: 'component', component: 'b' });
+    expect(loader.component(ref('a.tsx'))).toEqual({
+      kind: 'error',
+      message: "The package 'clsx' couldn't be loaded: offline",
+    });
+    expect(posted.filter((m) => m.type === 'loadError' && m.path === 'clsx')).toHaveLength(1);
   });
 });
 

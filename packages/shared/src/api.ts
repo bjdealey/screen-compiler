@@ -13,6 +13,7 @@ import {
   type ProjectSettings,
   type Screen,
 } from './project.ts';
+import { PREVIEW_PACKAGES, type PreviewPackage } from './previewPackages.ts';
 import { propValueSchema, type PropKind, type PropValue } from './props.ts';
 
 /** Every /api/* request carries this header with CONTRACT_VERSION as its value. */
@@ -57,6 +58,7 @@ export type MissingImport = 'file' | 'package';
 export type ResolvedImport =
   | { kind: 'react'; module: 'react' | 'react/jsx-runtime' | 'react-dom' }
   | { kind: 'file'; path: AppPath } // a source, css or asset file
+  | { kind: 'package'; name: PreviewPackage } // one the preview has its own copy of
   | { kind: 'external'; missing: MissingImport }; // anything else
 
 export interface CompiledModule {
@@ -135,6 +137,7 @@ export const resolvedImportSchema: z.ZodType<ResolvedImport> = z.discriminatedUn
     module: z.enum(['react', 'react/jsx-runtime', 'react-dom']),
   }),
   z.strictObject({ kind: z.literal('file'), path: appPathSchema }),
+  z.strictObject({ kind: z.literal('package'), name: z.enum(PREVIEW_PACKAGES) }),
   z.strictObject({ kind: z.literal('external'), missing: z.enum(['file', 'package']) }),
 ]);
 

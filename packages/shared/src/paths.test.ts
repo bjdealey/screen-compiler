@@ -270,6 +270,30 @@ describe('resolveImport', () => {
     });
   });
 
+  it('finds a package the preview has, by its exact specifier', () => {
+    for (const name of ['clsx', 'lucide-react', '@base-ui/react/accordion']) {
+      expect(resolveImport(name, from, files, aliases)).toEqual({ kind: 'package', name });
+    }
+    for (const name of ['@base-ui/react', '@base-ui/react/nope', 'clsx/lite', 'Clsx']) {
+      expect(resolveImport(name, from, files, aliases)).toEqual({
+        kind: 'external',
+        missing: 'package',
+      });
+    }
+  });
+
+  it('prefers an uploaded file to a package of the same name', () => {
+    const own: PathAlias[] = [{ prefix: '@base-ui/', target: 'src/base/' }];
+    expect(
+      resolveImport(
+        '@base-ui/react/accordion',
+        from,
+        new Set(['src/base/react/accordion.ts']),
+        own,
+      ),
+    ).toEqual({ kind: 'file', path: 'src/base/react/accordion.ts' });
+  });
+
   it('does not treat a directory as a file', () => {
     expect(resolveImport('./Card/', from, files, aliases)).toEqual({
       kind: 'external',

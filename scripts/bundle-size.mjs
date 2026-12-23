@@ -5,9 +5,12 @@
 //   modulepreload the page names. Nothing is left out.
 // - Preview: all the JS of `/preview.html`, at most 150 kB: the chunks it loads up front and every
 //   chunk it can load later with a dynamic import, found by walking `imports` and
-//   `dynamicImports` from its entry in Vite's manifest (`build.manifest`). The one exception is
-//   the Tailwind runtime, the chunk built from `@tailwindcss/browser`, which loads only when a
+//   `dynamicImports` from its entry in Vite's manifest (`build.manifest`). The exceptions are
+//   the packages below and the Tailwind runtime, the chunk built from `@tailwindcss/browser`, which loads only when a
 //   project uses Tailwind.
+// - Preview packages: what the preview reaches only through src/preview/packageLoaders.ts, at most
+//   400 kB together (ADR-0010). What the preview already counts isn't counted
+//   again.
 //
 // A kB is 1000 bytes. Run after `pnpm build`:
 //
@@ -30,7 +33,9 @@ export const BUDGETS = [
     excludeTailwind: true,
   },
 ];
+export const PACKAGES_BUDGET = { label: 'preview packages', limit: 400 * KB };
 export const MANIFEST = '.vite/manifest.json';
+const PACKAGE_LOADERS = /(?:^|\/)src\/preview\/packageLoaders\.ts$/;
 const TAILWIND_PACKAGE = /(?:^|\/)@tailwindcss\/browser(?:\/|$)/;
 
 /**
@@ -68,10 +73,11 @@ export const isTailwindRuntime = (key, chunk) =>
 
 /**
  * The JS files reachable from a manifest entry through static and dynamic imports, split into the
- * ones to count and the Tailwind runtime chunks (whose own imports aren't followed).
+ * ones to count, the Tailwind runtime chunks (whose own imports aren't followed), and the ones only
+ * reached through the preview's package loaders.
  * @param {Manifest} manifest
  * @param {string} entry
- * @returns {{ files: string[], tailwind: string[], missing: string[] }}
+ * @returns {{ files: string[], tailwind: string[], packages: string[], missing: string[] }}
  */
 export function reachableChunks(manifest, entry) {
   /** @type {Set<string>} */
@@ -80,9 +86,13 @@ export function reachableChunks(manifest, entry) {
   const tailwind = new Set();
   /** @type {Set<string>} */
   const missing = new Set();
+  /** @type {string[]} */
+  const packageKeys = [];
+  /** @type {Set<string>} */
+  const packages = new Set();
   /** @type {Set<string>} */
   const seen = new Set();
-  const visit = (/** @type {string} */ key) => {
+  const visit = (/** @type {string} */ key, /** @type {Set<string>} */ into) => {
     if (seen.has(key)) return;
     seen.add(key);
     const chunk = manifest[key];
@@ -94,11 +104,24 @@ export function reachableChunks(manifest, entry) {
       tailwind.add(chunk.file);
       return;
     }
-    if (/\.m?js$/i.test(chunk.file)) files.add(chunk.file);
-    for (const next of [...(chunk.imports ?? []), ...(chunk.dynamicImports ?? [])]) visit(next);
+    if (/\.m?js$/i.test(chunk.file)) into.add(chunk.file);
+    for (const next of chunk.imports ?? []) visit(next, into);
+    for (const next of chunk.dynamicImports ?? []) {
+      const target = manifest[next];
+      const isPackage = target !== undefined && PACKAGE_LOADERS.test(target.src ?? next);
+      if (into === files && isPackage) packageKeys.push(next);
+      else visit(next, into);
+    }
   };
-  visit(entry);
-  return { files: [...files], tailwind: [...tailwind], missing: [...missing] };
+  visit(entry, files);
+  // Last, so a chunk that the page also reaches on its own stays with the page.
+  for (const key of packageKeys) visit(key, packages);
+  return {
+    files: [...files],
+    tailwind: [...tailwind],
+    packages: [...packages],
+    missing: [...missing],
+  };
 }
 
 /** @param {Uint8Array} content */
@@ -112,6 +135,29 @@ export function check(dist) {
   let ok = true;
   /** @type {string[]} */
   const lines = [];
+  const measure = (
+    /** @type {string} */ label,
+    /** @type {number} */ limit,
+    /** @type {string} */ page,
+    /** @type {string[]} */ files,
+  ) => {
+    let total = 0;
+    for (const file of files) {
+      const filePath = path.join(dist, file);
+      if (!existsSync(filePath)) {
+        ok = false;
+        lines.push(`FAIL ${label}: ${page} loads ${file}, which isn't in ${dist}`);
+        continue;
+      }
+      total += gzipBytes(readFileSync(filePath));
+    }
+    const passed = total <= limit;
+    ok &&= passed;
+    lines.push(
+      `${passed ? 'ok  ' : 'FAIL'} ${label}: ${(total / KB).toFixed(1)} kB gzipped, ` +
+        `budget ${limit / KB} kB`,
+    );
+  };
   for (const { page, label, limit, required, ...rule } of BUDGETS) {
     const pagePath = path.join(dist, page);
     if (!existsSync(pagePath)) {
@@ -125,6 +171,8 @@ export function check(dist) {
     }
     const scripts = new Set(initialScripts(readFileSync(pagePath, 'utf8')));
     const skipped = new Set();
+    /** @type {string[]} */
+    let packages = [];
     if (rule.reachable) {
       const manifestPath = path.join(dist, MANIFEST);
       if (!existsSync(manifestPath)) {
@@ -149,24 +197,23 @@ export function check(dist) {
       for (const file of found.files) scripts.add(file);
       if (rule.excludeTailwind) for (const file of found.tailwind) skipped.add(file);
       else for (const file of found.tailwind) scripts.add(file);
+      packages = found.packages;
     }
-    let total = 0;
-    for (const file of scripts) {
-      if (skipped.has(file)) continue;
-      const filePath = path.join(dist, file);
-      if (!existsSync(filePath)) {
-        ok = false;
-        lines.push(`FAIL ${label}: ${page} loads ${file}, which isn't in ${dist}`);
-        continue;
-      }
-      total += gzipBytes(readFileSync(filePath));
-    }
-    const passed = total <= limit;
-    ok &&= passed;
-    lines.push(
-      `${passed ? 'ok  ' : 'FAIL'} ${label}: ${(total / KB).toFixed(1)} kB gzipped, ` +
-        `budget ${limit / KB} kB`,
+    measure(
+      label,
+      limit,
+      page,
+      [...scripts].filter((file) => !skipped.has(file)),
     );
+    if (rule.reachable) {
+      const { label: name, limit: most } = PACKAGES_BUDGET;
+      measure(
+        name,
+        most,
+        page,
+        packages.filter((file) => !scripts.has(file)),
+      );
+    }
   }
   return { ok, lines };
 }

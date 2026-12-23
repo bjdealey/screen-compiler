@@ -12,3 +12,5 @@ test-results/
 fixtures/components/Broken.tsx
 # Keeps the double quotes in @import "tailwindcss" that the spec shows
 fixtures/components/styles/tailwind.css
+# Written by scripts/vendor-coss.mjs
+apps/web/src/coss/registry.json

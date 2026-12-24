@@ -7,7 +7,7 @@ const WEB_PAGES = ['index.html', 'preview.html'];
 export interface ReadinessChecks {
   /** The editor build exists. */
   webDist: boolean;
-  /** Every worker has, at some point since startup, finished its warm-up analysis. */
+  /** All the workers have, at some point since startup, been ready after a warm-up analysis. */
   workers: boolean;
 }
 

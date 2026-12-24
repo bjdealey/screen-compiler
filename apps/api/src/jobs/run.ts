@@ -5,6 +5,14 @@ import { ResultTooLarge } from './result.ts';
 export type JobHandler = (payload: unknown) => unknown | Promise<unknown>;
 export type JobHandlers = Record<string, JobHandler>;
 
+/** What the pool tells a worker as it starts it. */
+export interface WorkerData {
+  /** The URL of the module whose `handlers` the worker runs. */
+  handlers: string;
+  /** A worker of this pool has been ready before, so this one can warm up with less. */
+  replacement: boolean;
+}
+
 /** Main thread to worker: the one job that worker will run. */
 export interface JobMessage {
   id: number;
@@ -65,7 +73,7 @@ export function serve(port: MessagePort, handlers: JobHandlers): void {
  */
 export async function startWorker(port: MessagePort | null, data: unknown): Promise<void> {
   if (!port) throw new Error('worker.ts runs inside a worker_threads worker');
-  const { handlers } = (await import(String((data as { handlers: string }).handlers))) as {
+  const { handlers } = (await import((data as WorkerData).handlers)) as {
     handlers: JobHandlers;
   };
   serve(port, handlers);

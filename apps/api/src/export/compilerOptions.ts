@@ -1,5 +1,5 @@
 import type { PathAlias } from '@screen-compiler/shared';
-import ts from 'typescript';
+import ts from '../typescript.mjs';
 
 /**
  * The compiler settings an export is checked with: Vite's defaults for a React app. The API's

@@ -1,5 +1,5 @@
 import type { JsonValue, PropKind, PropSpec, PropValue } from '@screen-compiler/shared';
-import ts from 'typescript';
+import ts from '../typescript.mjs';
 import {
   ELEMENT_TYPES,
   isJsxLike,

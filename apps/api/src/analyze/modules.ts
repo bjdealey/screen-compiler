@@ -7,7 +7,7 @@ import {
   type MissingImport,
   type ResolvedImport,
 } from '@screen-compiler/shared';
-import ts from 'typescript';
+import ts from '../typescript.mjs';
 
 export type ModulesInput = Pick<AnalyzeRequest, 'files' | 'assetPaths' | 'aliases'>;
 

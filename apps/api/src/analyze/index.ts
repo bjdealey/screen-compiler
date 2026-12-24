@@ -1,5 +1,5 @@
 import type { AnalyzeRequest, AnalyzeResponse, AppPath, TextFile } from '@screen-compiler/shared';
-import ts from 'typescript';
+import ts from '../typescript.mjs';
 import { findComponents, unreadableDiagnostic } from './components.ts';
 import { nodeFileSystem } from './host.ts';
 import { compileModules } from './modules.ts';

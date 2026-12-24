@@ -1,4 +1,4 @@
-import { resourceLimits, threadId } from 'node:worker_threads';
+import { resourceLimits, threadId, workerData } from 'node:worker_threads';
 import { serializeWithin } from './result.ts';
 import type { JobHandlers } from './run.ts';
 
@@ -8,7 +8,7 @@ let remembered: unknown;
 export const handlers: JobHandlers = {
   echo: (payload) => payload,
   /** Which worker ran this, and the limits it started with. */
-  info: () => ({ threadId, ...resourceLimits }),
+  info: () => ({ threadId, ...resourceLimits, ...(workerData as object) }),
   /** Leaves state behind in a module variable and a global, and reports what it found there. */
   leak: (payload) => {
     const seen = { module: remembered, global: (globalThis as { leaked?: unknown }).leaked };

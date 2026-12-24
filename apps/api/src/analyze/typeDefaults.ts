@@ -1,5 +1,5 @@
 import type { JsonValue, PropKind, PropValue } from '@screen-compiler/shared';
-import ts from 'typescript';
+import ts from '../typescript.mjs';
 import { isJsxLike, members } from './reactTypes.ts';
 
 /** How many levels of objects are filled in: the prop's own object is level 1. */

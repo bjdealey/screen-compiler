@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import ts from '../typescript.mjs';
 
 export const REACT_TYPES = /[\\/]@types[\\/]react[\\/]/;
 export const ELEMENT_TYPES = new Set(['Element', 'ReactElement', 'ReactPortal']);

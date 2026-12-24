@@ -4,7 +4,7 @@ import { CONTRACT_HEADER, CONTRACT_VERSION } from '@screen-compiler/shared';
 import type { Release } from '../../../scripts/release.ts';
 import config from '../../../sentry.config.json' with { type: 'json' };
 import { ApiFailure, internalError, validate, type BodySchema } from './errors.ts';
-import { securityHeaders } from './headers.ts';
+import { ASSET_CACHE_CONTROL, securityHeaders } from './headers.ts';
 import { readiness } from './health.ts';
 import type { WorkerPool } from './jobs/pool.ts';
 import { BusyMonitor, hashClientKey, logPath, type RequestLogEntry } from './requestLog.ts';
@@ -195,7 +195,12 @@ export function createApp({
   }
 
   if (webDist) {
-    const files = serveStatic({ root: webDist });
+    const files = serveStatic({
+      root: webDist,
+      onFound: (_path, c) => {
+        if (c.req.path.startsWith('/assets/')) c.header('Cache-Control', ASSET_CACHE_CONTROL);
+      },
+    });
     const index = serveStatic({ path: `${webDist}/index.html` });
     app.use('/*', (c, next) => (isApiPath(c.req.path) ? next() : files(c, next)));
     app.get('*', (c, next) => (isApiPath(c.req.path) ? next() : index(c, next)));

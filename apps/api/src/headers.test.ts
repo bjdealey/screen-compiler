@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { CONTRACT_HEADER, CONTRACT_VERSION } from '@screen-compiler/shared';
 import { createApp } from './app.ts';
-import { PREVIEW_CSP, editorCsp, sentryIngestOrigin } from './headers.ts';
+import { ASSET_CACHE_CONTROL, PREVIEW_CSP, editorCsp, sentryIngestOrigin } from './headers.ts';
 
 const DSN = 'https://publickey@o123.ingest.sentry.io/456';
 const ORIGIN = 'https://o123.ingest.sentry.io';
@@ -93,6 +93,30 @@ describe('CORS', () => {
       expect(res.headers.get('access-control-allow-credentials'), path).toBeNull();
       expect(res.headers.get('content-security-policy'), path).toBeNull();
     }
+  });
+});
+
+describe('caching', () => {
+  test('a file in /assets/ may be kept for a year: Vite names it by its content hash', async () => {
+    const res = await appWith().request('/assets/app.js');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+    expect(ASSET_CACHE_CONTROL).toBe('public, max-age=31536000, immutable');
+  });
+
+  test('the pages are not kept: they name the current assets', async () => {
+    const app = appWith();
+    for (const path of ['/', '/index.html', '/preview.html', '/some/editor/route']) {
+      const res = await app.request(path);
+      expect(res.status, path).toBe(200);
+      expect(res.headers.get('cache-control'), path).toBeNull();
+    }
+  });
+
+  test('a missing /assets/ file is not kept: the editor page answers it', async () => {
+    const res = await appWith().request('/assets/missing-abc123.js');
+    expect(res.headers.get('cache-control')).toBeNull();
+    expect(await res.text()).toBe('<html>editor</html>');
   });
 });
 

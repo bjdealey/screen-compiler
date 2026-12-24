@@ -7,7 +7,7 @@ import {
   type AppPath,
   type ResolvedImport,
 } from '@screen-compiler/shared';
-import ts from 'typescript';
+import ts from '../typescript.mjs';
 
 /**
  * Uploaded files live in memory under this folder. Nothing under it is ever read from disk, so an

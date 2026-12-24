@@ -6,7 +6,7 @@ import {
   type ComponentSpec,
   type Diagnostic,
 } from '@screen-compiler/shared';
-import ts from 'typescript';
+import ts from '../typescript.mjs';
 import {
   createAnalysisProgram,
   nodeFileSystem,

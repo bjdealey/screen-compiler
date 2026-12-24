@@ -476,6 +476,31 @@ describe('workers kept ready', () => {
   });
 });
 
+describe('a replacement worker', () => {
+  type Info = { replacement: boolean };
+
+  test('is told it is one, so a job arriving as another finishes does not wait for a full warm-up', async () => {
+    const pool = makePool({ size: 1 });
+
+    const first = await pool.run<Info>('a', 'info', null);
+    // Sent the moment the first is answered: it waits for this worker to warm up.
+    const second = await pool.run<Info>('a', 'info', null);
+
+    expect(first.replacement).toBe(false);
+    expect(second.replacement).toBe(true);
+  });
+
+  test('is not what the pool’s first workers are, which warm up in full', async () => {
+    const pool = makePool({ size: 2 });
+
+    const both = await Promise.all(
+      ['a', 'b'].map((client) => pool.run<Info>(client, 'info', null)),
+    );
+
+    expect(both.map((info) => info.replacement)).toEqual([false, false]);
+  });
+});
+
 describe('a worker that never gets ready', () => {
   test('is stopped at the startup deadline, fails its job with a plain error and frees its slot', async () => {
     const pool = makePool({

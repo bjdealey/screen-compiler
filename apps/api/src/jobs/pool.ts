@@ -1,7 +1,7 @@
 import { Worker } from 'node:worker_threads';
 import { LIMITS } from '@screen-compiler/shared';
 import { ApiFailure } from '../errors.ts';
-import type { JobMessage, WorkerMessage } from './run.ts';
+import type { JobMessage, WorkerData, WorkerMessage } from './run.ts';
 
 export type WorkLimitReason = 'time' | 'memory' | 'crash';
 
@@ -105,10 +105,15 @@ function workLimit(reason: WorkLimitReason): ApiFailure {
  * the handlers. Each worker runs one job and is then stopped, so no state survives from one
  * client's job to the next, and a replacement starts (an idle one, waiting for the next job) as
  * soon as the stopped thread has exited. Until then the thread still holds its heap, so it counts
- * as one of the `size`: there are never more compilers in memory than that. A worker that dies or hangs before it is ready, or dies without a job, is a broken
- * server, not a client's job being too big: its job fails with a plain Error (a 500), the
- * waiting jobs fail when no worker is left, and no worker is started again until a backoff has
- * passed. When it has, the missing workers start without waiting for a job to ask.
+ * as one of the `size`: there are never more compilers in memory than that. A job can still follow
+ * another faster than a replacement gets ready, and then it waits for one, so every worker started
+ * after the first has been ready is told it is a replacement, to warm up with only what a job
+ * can't do without (see handlers.ts).
+ *
+ * A worker that dies or hangs before it is ready, or dies without a job, is a broken server, not
+ * a client's job being too big: its job fails with a plain Error (a 500), the waiting jobs fail
+ * when no worker is left, and no worker is started again until a backoff has passed. When it has,
+ * the missing workers start without waiting for a job to ask.
  */
 export class WorkerPool {
   readonly limits: Readonly<Required<Omit<PoolOptions, 'handlers'>>>;
@@ -121,6 +126,7 @@ export class WorkerPool {
   private readonly clients = new Set<string>();
   private nextId = 1;
   private closed = false;
+  private hasBeenReady = false;
   private startupFailures = 0;
   private noSpawnUntil = 0;
   /** Starts the workers that are missing once a backoff has passed; at most one is ever set. */
@@ -231,7 +237,10 @@ export class WorkerPool {
 
   private spawn(): Slot {
     const worker = new Worker(WORKER_FILE, {
-      workerData: { handlers: this.handlers },
+      workerData: {
+        handlers: this.handlers,
+        replacement: this.hasBeenReady,
+      } satisfies WorkerData,
       resourceLimits: {
         maxOldGenerationSizeMb: this.limits.heapMb,
         maxYoungGenerationSizeMb: this.limits.youngHeapMb,
@@ -289,6 +298,7 @@ export class WorkerPool {
     if (slot.dead) return;
     if ('ready' in message) {
       slot.ready = true;
+      this.hasBeenReady = true;
       clearTimeout(slot.startupTimer);
       this.startJobTimer(slot);
       return;

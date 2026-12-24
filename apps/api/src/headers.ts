@@ -42,6 +42,13 @@ export const PREVIEW_CSP = [
   "frame-ancestors 'self'",
 ].join('; ');
 
+/**
+ * For files found in /assets/: Vite names each by its content hash, so a new build never reuses a
+ * name and a browser may keep one for a year. Pages never get it, and nor does a missing asset,
+ * which the editor page answers.
+ */
+export const ASSET_CACHE_CONTROL = 'public, max-age=31536000, immutable';
+
 function isApiPath(path: string): boolean {
   return path === '/api' || path.startsWith('/api/');
 }

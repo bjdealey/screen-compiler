@@ -609,6 +609,10 @@ How the frame and the editor work together:
 | `/assets/*` used by `/preview.html` | `Access-Control-Allow-Origin: *`: the frame's opaque origin loads Vite's `crossorigin` module scripts                                                                                                                                                   |
 | everything                          | `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`                                                                                                                                                                                       |
 
+A file found in `/assets/` also gets `Cache-Control: public, max-age=31536000, immutable`: Vite
+names each by its content hash, so a new build never reuses a name. Pages, and a missing asset
+(which the editor page answers), get no `Cache-Control`.
+
 The Sentry ingest origin comes from the DSN in `sentry.config.json`.
 
 `connect-src 'none'` in the preview stops uploaded components making network requests, which

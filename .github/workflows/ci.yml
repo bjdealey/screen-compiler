@@ -42,3 +42,29 @@ jobs:
       # timing and accessibility ones: Verify runs them against staging.
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm e2e --grep-invert @verify
+
+  # Records each develop build in Sentry: release, source maps and staging deploy (#107). Railway
+  # deploys a develop commit only once every job here has passed, so the release is there before
+  # its first event. It builds again because the bundle carries the commit and environment.
+  sentry-staging:
+    needs: ci
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Only warns, and passes, while a setting or the DSN is missing.
+      - run: node scripts/sentry-staging.mjs
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
+          SENTRY_URL: ${{ vars.SENTRY_URL }}

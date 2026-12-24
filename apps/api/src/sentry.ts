@@ -53,10 +53,15 @@ export function sentryOptions(dsn: string, release: Release): Sentry.NodeOptions
   };
 }
 
-/** Starts Sentry once sentry.config.json has a DSN. Returns whether it started. */
+/**
+ * Starts Sentry with sentry.config.json's DSN. A `SENTRY_DSN` variable replaces it, and set but
+ * empty turns Sentry off: tests that start the server use that to stay out of the real project.
+ * Returns whether it started.
+ */
 export function initSentry(release: Release): boolean {
-  if (!config.dsn) return false;
-  Sentry.init(sentryOptions(config.dsn, release));
+  const dsn = process.env.SENTRY_DSN ?? config.dsn;
+  if (!dsn) return false;
+  Sentry.init(sentryOptions(dsn, release));
   return true;
 }
 

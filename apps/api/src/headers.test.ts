@@ -46,6 +46,15 @@ describe('the editor pages', () => {
     expect(csp(res)).toContain("frame-ancestors 'none'");
   });
 
+  test('the editor may connect to the ingest origin of the committed DSN', async () => {
+    const app = createApp({
+      release: { sha: 'x', version: '0.0.0', environment: 'test' },
+      webDist: webDist(),
+    });
+    const res = await app.request('/');
+    expect(csp(res)).toContain("connect-src 'self' https://o4512609869627392.ingest.de.sentry.io;");
+  });
+
   test('connect-src is just self while there is no DSN', async () => {
     const res = await appWith('').request('/');
     expect(csp(res)).toContain("connect-src 'self';");

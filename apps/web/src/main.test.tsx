@@ -10,6 +10,8 @@ vi.mock('./App.tsx', () => ({
   },
 }));
 vi.mock('./project/persistence.ts', () => ({ createPersistence: () => ({}) }));
+// No DSN: the entry's own initSentry would replace the fake transport with the real project.
+vi.mock('../../../sentry.config.json', () => ({ default: { dsn: '' } }));
 
 afterEach(async () => {
   vi.unstubAllGlobals();

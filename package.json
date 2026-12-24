@@ -1,12 +1,19 @@
 {
   "name": "screen-compiler",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "Build app screens from your own React components on a canvas and export them as .tsx",
   "type": "module",
   "packageManager": "pnpm@12.29.0",
   "engines": {
     "node": ">=22.18"
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "^22.18.0",
+      "onFail": "download"
+    }
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -19,11 +26,16 @@
     "factory:check": "node scripts/factory-check.mjs"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.66.0",
     "@types/node": "^22.20.8",
+    "@types/pngjs": "^6.0.5",
+    "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^10.17.0",
     "globals": "^17.15.0",
+    "pixelmatch": "^8.0.0",
+    "pngjs": "^7.0.0",
     "prettier": "^3.10.3",
     "railway": "^3.23.1",
     "typescript": "~6.0.3",

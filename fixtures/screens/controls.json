@@ -1,0 +1,170 @@
+{
+  "id": "controls",
+  "name": "Controls",
+  "frame": {
+    "width": 390,
+    "height": 844
+  },
+  "root": {
+    "type": "group",
+    "id": "controls-g8",
+    "direction": "column",
+    "gap": 8,
+    "padding": 16,
+    "align": "stretch",
+    "justify": "start",
+    "wrap": false,
+    "grow": false,
+    "children": [
+      {
+        "type": "group",
+        "id": "row-g3",
+        "direction": "row",
+        "gap": 8,
+        "padding": 8,
+        "align": "center",
+        "justify": "start",
+        "wrap": false,
+        "grow": false,
+        "children": [
+          {
+            "type": "instance",
+            "id": "i1",
+            "component": {
+              "file": "src/components/Button.tsx",
+              "exportName": "Button"
+            },
+            "props": {
+              "label": {
+                "kind": "string",
+                "value": "Save"
+              },
+              "variant": {
+                "kind": "enum",
+                "value": "primary"
+              },
+              "onPress": {
+                "kind": "function",
+                "isAsync": false
+              }
+            },
+            "children": null,
+            "grow": false
+          },
+          {
+            "type": "instance",
+            "id": "i2",
+            "component": {
+              "file": "src/components/Button.tsx",
+              "exportName": "Button"
+            },
+            "props": {
+              "label": {
+                "kind": "string",
+                "value": "Delete"
+              },
+              "variant": {
+                "kind": "enum",
+                "value": "danger"
+              },
+              "size": {
+                "kind": "enum",
+                "value": "lg"
+              },
+              "disabled": {
+                "kind": "boolean",
+                "value": true
+              },
+              "badgeCount": {
+                "kind": "number",
+                "value": 3
+              }
+            },
+            "children": null,
+            "grow": false
+          }
+        ]
+      },
+      {
+        "type": "instance",
+        "id": "i4",
+        "component": {
+          "file": "src/components/Counter.tsx",
+          "exportName": "Counter"
+        },
+        "props": {
+          "start": {
+            "kind": "number",
+            "value": 5
+          },
+          "format": {
+            "kind": "function",
+            "isAsync": false,
+            "returns": "five"
+          }
+        },
+        "children": null,
+        "grow": false
+      },
+      {
+        "type": "instance",
+        "id": "i5",
+        "component": {
+          "file": "src/components/Tag.tsx",
+          "exportName": "Tag"
+        },
+        "props": {
+          "text": {
+            "kind": "string",
+            "value": "New"
+          },
+          "tone": {
+            "kind": "enum",
+            "value": "info"
+          },
+          "icon": {
+            "kind": "element"
+          }
+        },
+        "children": null,
+        "grow": false
+      },
+      {
+        "type": "instance",
+        "id": "i6",
+        "component": {
+          "file": "src/components/Tag.tsx",
+          "exportName": "Pill"
+        },
+        "props": {
+          "text": {
+            "kind": "string",
+            "value": "Pill"
+          }
+        },
+        "children": null,
+        "grow": false
+      },
+      {
+        "type": "instance",
+        "id": "i7",
+        "component": {
+          "file": "src/components/Heading.tsx",
+          "exportName": "Heading"
+        },
+        "props": {
+          "text": {
+            "kind": "string",
+            "value": "Controls"
+          },
+          "level": {
+            "kind": "enum",
+            "value": 2
+          }
+        },
+        "children": null,
+        "grow": false
+      }
+    ]
+  }
+}

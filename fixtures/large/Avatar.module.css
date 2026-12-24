@@ -1,0 +1,12 @@
+.root {
+  display: flex;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+.title {
+  margin: 0;
+  font-weight: 600;
+}

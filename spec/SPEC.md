@@ -135,6 +135,8 @@ The preview resolves each import that's left after compiling. Type-only imports
 count.
 
 - `react`, `react/jsx-runtime` and `react-dom` come from the preview's own React 19.
+- **A fixed list of packages** that coss ui uses, such as `@base-ui/react/accordion` and
+  `lucide-react`, comes from the preview's own copies ([SPEC-coss-preview.md](SPEC-coss-preview.md)).
 - **Relative paths and alias paths** resolve to the uploaded files:
   - `.ts` and `.tsx` files are compiled;
   - a plain `.css` file is added to the preview's styles;
@@ -522,7 +524,8 @@ Each was decided without asking, under the factory's rule that Define asks only 
   with their contexts' default values. V2 candidate: a wrapper component setting.
 - Wiring state, data or event handlers into exported screens.
 - Tailwind 3 `tailwind.config.js` themes, Sass, Less and other CSS preprocessors.
-- Outside npm packages rendering in the preview: they show placeholders.
+- Outside npm packages rendering in the preview, other than the fixed list in
+  [SPEC-coss-preview.md](SPEC-coss-preview.md): they show placeholders.
 - Exporting all screens as one zip, and several projects open at once.
 - Responsive breakpoints per screen, beyond choosing the frame size.
 - Sharing links and collaboration.

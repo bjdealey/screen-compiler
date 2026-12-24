@@ -1,0 +1,234 @@
+{
+  "issues": [
+    {
+      "key": "design-foundation",
+      "title": "Add coss ui tokens and Button to the editor build",
+      "goal": "The editor builds with Tailwind 4, the corrected coss tokens and coss Button, and none of it reaches the preview.",
+      "acceptance": [
+        "theme.css holds the coss light tokens with the spec's overrides, and turns transitions off under prefers-reduced-motion",
+        "editor.css is in a cascade layer below Tailwind's utilities",
+        "the build test proves /preview.html loads no src/ui stylesheet or code and no Base UI code, and that the editor's initial JS is at most 215 kB gzipped",
+        "src/ui has Button (without loading or Spinner) and cn, copied from the commit ADR-0009 names, with the coss MIT licence",
+        "the Content Security Policy is unchanged and the editor loads with no CSP violation"
+      ],
+      "verify": "pnpm test apps/web/src/preview/bundle.test.ts",
+      "likelyFiles": [
+        "apps/web/package.json",
+        "apps/web/vite.config.ts",
+        "apps/web/src/ui/theme.css",
+        "apps/web/src/ui/button.tsx",
+        "apps/web/src/preview/bundle.test.ts"
+      ],
+      "spec": "spec/SPEC-editor-design.md#tokens",
+      "dependsOn": [],
+      "risk": "medium",
+      "riskReason": "new module and build plugin shared by the whole editor",
+      "areas": ["web"]
+    },
+    {
+      "key": "design-primitives",
+      "title": "Add the shared coss fields, Alert and Empty",
+      "goal": "Every panel can build from one set of accessible fields, alerts and empty states.",
+      "acceptance": [
+        "src/ui has Input, Textarea, Checkbox, Alert and Empty from coss, and native select, radio and range inputs styled to match",
+        "a unit test computes the contrast of every token pair and state in the spec, including text on tinted Alerts, and fails below AA",
+        "focus rings and invalid borders are solid, and the search input keeps its clear button"
+      ],
+      "verify": "pnpm test apps/web/src/ui/theme.test.ts apps/web/src/ui/fields.test.tsx",
+      "likelyFiles": [
+        "apps/web/src/ui/fields.tsx",
+        "apps/web/src/ui/alert.tsx",
+        "apps/web/src/ui/empty.tsx",
+        "apps/web/src/ui/theme.test.ts",
+        "apps/web/src/ui/fields.test.tsx"
+      ],
+      "spec": "spec/SPEC-editor-design.md#components",
+      "dependsOn": ["design-foundation"],
+      "risk": "medium",
+      "riskReason": "shared components every panel uses",
+      "areas": ["web"]
+    },
+    {
+      "key": "design-header",
+      "title": "Style the header, banners and page layout",
+      "goal": "The header, banners and three-column layout follow the spec.",
+      "acceptance": [
+        "the header stays one row at 1024 px, with Export at the right edge and the status text truncating",
+        "every banner uses coss Alert and keeps its role and data-banner attribute",
+        "the project list's open, confirm and focus behaviour is unchanged, and its existing tests pass",
+        "editor.css has no colour literal left for the header, banners or panels"
+      ],
+      "verify": "pnpm test apps/web/src/editor/EditorShell.test.tsx apps/web/src/editor/ProjectMenu.test.tsx",
+      "likelyFiles": [
+        "apps/web/src/editor/EditorShell.tsx",
+        "apps/web/src/editor/ProjectMenu.tsx",
+        "apps/web/src/editor/DroppedPropsNotice.tsx",
+        "apps/web/src/editor/editor.css"
+      ],
+      "spec": "spec/SPEC-editor-design.md#layout",
+      "dependsOn": ["design-primitives"],
+      "risk": "low",
+      "riskReason": "appearance of the header",
+      "areas": ["web"]
+    },
+    {
+      "key": "design-inspector",
+      "title": "Style the inspector's fields",
+      "goal": "Every inspector field uses the coss look and keeps its keyboard behaviour.",
+      "acceptance": [
+        "text, number, text area, checkbox and select fields use src/ui components, and selects are native <select> elements",
+        "an invalid field shows its error in the destructive colour and keeps aria-invalid and aria-describedby",
+        "Ctrl+Z in a field still belongs to the field",
+        "with nothing selected, the empty state says to pick a layer"
+      ],
+      "verify": "pnpm test apps/web/src/editor/Inspector.test.tsx apps/web/src/editor/EditorContext.test.tsx",
+      "likelyFiles": [
+        "apps/web/src/editor/fields.tsx",
+        "apps/web/src/editor/PropControl.tsx",
+        "apps/web/src/editor/Inspector.tsx",
+        "apps/web/src/editor/Inspector.test.tsx"
+      ],
+      "spec": "spec/SPEC-editor-design.md#components",
+      "dependsOn": ["design-primitives"],
+      "risk": "medium",
+      "riskReason": "shared field components used by other panels",
+      "areas": ["web"]
+    },
+    {
+      "key": "design-library",
+      "title": "Style the library's files and components",
+      "goal": "The library lists files and components in the spec's rows.",
+      "acceptance": [
+        "a file row stays on one line, truncates a long path and has the full path in a title",
+        "Rename and Delete are quiet buttons, and the button that confirms a delete is destructive",
+        "the empty states keep \"No files.\" and \"No components.\" as titles and say what to do next",
+        "dragging a component to the canvas still works"
+      ],
+      "verify": "pnpm test apps/web/src/editor/Library.test.tsx apps/web/src/canvas/DragDrop.test.tsx",
+      "likelyFiles": [
+        "apps/web/src/editor/Library.tsx",
+        "apps/web/src/editor/FileList.tsx",
+        "apps/web/src/editor/ComponentList.tsx",
+        "apps/web/src/editor/editor.css"
+      ],
+      "spec": "spec/SPEC-editor-design.md#states",
+      "dependsOn": ["design-primitives"],
+      "risk": "low",
+      "riskReason": "appearance of one panel",
+      "areas": ["web"]
+    },
+    {
+      "key": "design-screens-layers",
+      "title": "Style the screens list and the layer outline",
+      "goal": "The screens list and the layer outline show the current item clearly.",
+      "acceptance": [
+        "the current screen and the selected layer each have a fill and heavier text, and keep aria-current and aria-selected",
+        "the component picker shows the chosen name in full for a 12-character name",
+        "the layers panel's keyboard tests pass unchanged, and drop markers use the selection colour token",
+        "a long screen name truncates with its full text in a title, and keeps at least 6 rem",
+        "the no-screen empty state keeps \"There is no screen open.\" and says to create or pick one"
+      ],
+      "verify": "pnpm test apps/web/src/editor/Screens.test.tsx apps/web/src/editor/Layers.test.tsx",
+      "likelyFiles": [
+        "apps/web/src/editor/Screens.tsx",
+        "apps/web/src/editor/Layers.tsx",
+        "apps/web/src/editor/editor.css"
+      ],
+      "spec": "spec/SPEC-editor-design.md#states",
+      "dependsOn": ["design-primitives"],
+      "risk": "low",
+      "riskReason": "appearance of two lists",
+      "areas": ["web"]
+    },
+    {
+      "key": "design-canvas",
+      "title": "Style the canvas toolbar and overlay",
+      "goal": "The canvas toolbar and selection outline follow the spec.",
+      "acceptance": [
+        "the toolbar spans the full canvas column",
+        "the matching frame-size button and Clean preview show the selected style with aria-pressed",
+        "zoom is a styled native range that keeps its name, 5% step and aria-valuetext",
+        "overlay and drop-indicator colours come from tokens, and the preview frame's size and scale are unchanged"
+      ],
+      "verify": "pnpm test apps/web/src/canvas/Canvas.test.tsx apps/web/src/canvas/scale.test.ts",
+      "likelyFiles": [
+        "apps/web/src/canvas/Canvas.tsx",
+        "apps/web/src/editor/editor.css",
+        "apps/web/src/canvas/Canvas.test.tsx"
+      ],
+      "spec": "spec/SPEC-editor-design.md#components",
+      "dependsOn": ["design-primitives"],
+      "risk": "low",
+      "riskReason": "appearance of one toolbar",
+      "areas": ["web"]
+    },
+    {
+      "key": "design-dialogs",
+      "title": "Style the Export and Upload dialogs",
+      "goal": "The Export and Upload dialogs follow the spec and keep their focus handling.",
+      "acceptance": [
+        "Download is the primary button in the Export dialog, and diagnostics use the error and warning tokens",
+        "focus moves into each dialog and returns to its button on close, as the existing tests check",
+        "the file, folder and paste inputs keep their labels and limits"
+      ],
+      "verify": "pnpm test apps/web/src/editor/ExportDialog.test.tsx apps/web/src/editor/UploadDialog.test.tsx",
+      "likelyFiles": [
+        "apps/web/src/editor/ExportDialog.tsx",
+        "apps/web/src/editor/UploadDialog.tsx",
+        "apps/web/src/editor/editor.css"
+      ],
+      "spec": "spec/SPEC-editor-design.md#components",
+      "dependsOn": ["design-primitives"],
+      "risk": "low",
+      "riskReason": "appearance of two dialogs",
+      "areas": ["web"]
+    },
+    {
+      "key": "design-settings",
+      "title": "Style Settings and the error screens",
+      "goal": "Settings and the editor's full-page error screens follow the spec.",
+      "acceptance": [
+        "every Settings field, the two radio buttons included, uses the src/ui styles and keeps its label",
+        "the error-boundary and unreadable-project screens use the tokens and coss Button",
+        "a test finds no colour literal, as the spec defines it, in src/editor or src/canvas"
+      ],
+      "verify": "pnpm test apps/web/src/editor/Settings.test.tsx apps/web/src/editor/EditorErrorBoundary.test.tsx apps/web/src/ui/theme.test.ts",
+      "likelyFiles": [
+        "apps/web/src/editor/Settings.tsx",
+        "apps/web/src/editor/UnreadableProject.tsx",
+        "apps/web/src/editor/EditorErrorBoundary.tsx",
+        "apps/web/src/editor/editor.css",
+        "apps/web/src/ui/theme.test.ts"
+      ],
+      "spec": "spec/SPEC-editor-design.md#tokens",
+      "dependsOn": [
+        "design-header",
+        "design-library",
+        "design-screens-layers",
+        "design-canvas",
+        "design-dialogs",
+        "design-inspector"
+      ],
+      "risk": "low",
+      "riskReason": "appearance of a few screens",
+      "areas": ["web"]
+    },
+    {
+      "key": "design-checks",
+      "title": "Check the finished design for accessibility and narrow windows",
+      "goal": "Browser checks hold the finished design to the spec's success criteria.",
+      "acceptance": [
+        "axe finds no critical or serious violation with a node selected, Export open, Settings open, Upload open, and an empty project",
+        "at 1024 x 768 the page has no horizontal scroll and Export is visible",
+        "both checks run in CI, untagged, and e2e/parity.spec.ts passes unchanged"
+      ],
+      "verify": "pnpm e2e e2e/a11y.spec.ts e2e/editor.spec.ts",
+      "likelyFiles": ["e2e/a11y.spec.ts", "e2e/editor.spec.ts"],
+      "spec": "spec/SPEC-editor-design.md#success-criteria",
+      "dependsOn": ["design-settings"],
+      "risk": "low",
+      "riskReason": "test-only change",
+      "areas": ["web"]
+    }
+  ]
+}

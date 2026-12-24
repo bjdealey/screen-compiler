@@ -1,0 +1,5 @@
+@import './index.css';
+
+/* Tailwind skips what git ignores, and build.mjs writes these. An owner's app has no such lines. */
+@source './components';
+@source './screens';

@@ -1,0 +1,87 @@
+{
+  "id": "coss",
+  "name": "Coss",
+  "frame": {
+    "width": 390,
+    "height": 1100
+  },
+  "root": {
+    "type": "group",
+    "id": "coss-root",
+    "direction": "column",
+    "gap": 16,
+    "padding": 16,
+    "align": "stretch",
+    "justify": "start",
+    "wrap": false,
+    "grow": false,
+    "children": [
+      {
+        "type": "instance",
+        "id": "p-accordion-1",
+        "component": {
+          "file": "src/components/p-accordion-1.tsx",
+          "exportName": "default"
+        },
+        "props": {},
+        "children": null,
+        "grow": false
+      },
+      {
+        "type": "instance",
+        "id": "p-tabs-1",
+        "component": {
+          "file": "src/components/p-tabs-1.tsx",
+          "exportName": "default"
+        },
+        "props": {},
+        "children": null,
+        "grow": false
+      },
+      {
+        "type": "instance",
+        "id": "p-card-1",
+        "component": {
+          "file": "src/components/p-card-1.tsx",
+          "exportName": "default"
+        },
+        "props": {},
+        "children": null,
+        "grow": false
+      },
+      {
+        "type": "instance",
+        "id": "p-toggle-group-1",
+        "component": {
+          "file": "src/components/p-toggle-group-1.tsx",
+          "exportName": "default"
+        },
+        "props": {},
+        "children": null,
+        "grow": false
+      },
+      {
+        "type": "instance",
+        "id": "p-input-group-1",
+        "component": {
+          "file": "src/components/p-input-group-1.tsx",
+          "exportName": "default"
+        },
+        "props": {},
+        "children": null,
+        "grow": false
+      },
+      {
+        "type": "instance",
+        "id": "p-checkbox-1",
+        "component": {
+          "file": "src/components/p-checkbox-1.tsx",
+          "exportName": "default"
+        },
+        "props": {},
+        "children": null,
+        "grow": false
+      }
+    ]
+  }
+}

@@ -1,6 +1,6 @@
 {
   "name": "screen-compiler",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "Build app screens from your own React components on a canvas and export them as .tsx",
   "type": "module",

@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (accepted when the spec PR for #91 merges)
+Accepted (spec PR #125 merged on 2026-12-23)
 
 ## Date
 

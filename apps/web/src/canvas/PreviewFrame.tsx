@@ -7,6 +7,7 @@ import {
   type Project,
 } from '@screen-compiler/shared';
 import { useEditorState, useEditorStore } from '../editor/EditorContext.tsx';
+import { reportError } from '../sentry.ts';
 import { Alert } from '../ui/alert.tsx';
 import {
   createFrameController,
@@ -14,6 +15,13 @@ import {
   type LoadPayload,
   type ScreenMode,
 } from './frameController.ts';
+
+/**
+ * Sent to Sentry, with the package's name, when one of the preview's own packages can't be
+ * fetched: that's the app's bundle failing, not the owner's code. The name is one of
+ * PREVIEW_PACKAGES (the controller checks), and nothing the frame said goes with it.
+ */
+export const PACKAGE_FAILURE = "A preview package couldn't be loaded:";
 
 /** What the frame is told once per analysis. */
 export function loadPayload(project: Project, analysis: AnalyzeResponse): LoadPayload {
@@ -109,6 +117,7 @@ export function PreviewFrame({
         setProblems((p) => ({ ...p, renderErrors: { ...p.renderErrors, [nodeId]: message } })),
       onLoadError: (path, message) =>
         setProblems((p) => ({ ...p, loadErrors: { ...p.loadErrors, [path]: message } })),
+      onPackageFailure: (name) => reportError(`${PACKAGE_FAILURE} ${name}`),
     });
     controller.current = made;
     if (controllerRef) controllerRef.current = made;

@@ -10,7 +10,10 @@ import {
 } from '@screen-compiler/shared';
 import { EditorStoreProvider } from '../editor/EditorContext.tsx';
 import { createEditorStore } from '../project/store.ts';
-import { PreviewFrame, loadPayload } from './PreviewFrame.tsx';
+import { reportError } from '../sentry.ts';
+import { PreviewFrame, loadPayload, PACKAGE_FAILURE } from './PreviewFrame.tsx';
+
+vi.mock('../sentry.ts', () => ({ reportError: vi.fn() }));
 
 afterEach(cleanup);
 
@@ -155,6 +158,33 @@ describe('PreviewFrame', () => {
       .filter((m) => m.type === 'render')
       .map((m) => m.revision);
     expect(revisions[1]).toBe((revisions[0] as number) + 1);
+  });
+
+  test('reports a preview package that fails to load to Sentry, by name only', () => {
+    const report = vi.mocked(reportError);
+    report.mockClear();
+    const store = setup();
+    act(() => store.setAnalysis(analysis()));
+    const target = frame();
+    tell(target, {
+      type: 'loadError',
+      protocol: 1,
+      path: 'clsx',
+      message: "The package 'clsx' couldn't be loaded: what the frame said",
+    });
+    expect(report.mock.calls).toEqual([[`${PACKAGE_FAILURE} clsx`]]);
+    expect(PACKAGE_FAILURE).toBe("A preview package couldn't be loaded:");
+    // The owner sees it too.
+    expect(screen.getByText(/clsx didn't load/)).toBeTruthy();
+  });
+
+  test("doesn't report the owner's own load errors to Sentry", () => {
+    const report = vi.mocked(reportError);
+    report.mockClear();
+    const store = setup();
+    act(() => store.setAnalysis(analysis()));
+    tell(frame(), { type: 'loadError', protocol: 1, path: 'src/A.tsx', message: 'bad import' });
+    expect(report).not.toHaveBeenCalled();
   });
 
   test('shows render and load errors to the owner', () => {

@@ -1,6 +1,8 @@
 import {
   PREVIEW_PROTOCOL,
+  isPreviewPackage,
   parsePreviewToEditor,
+  type PreviewPackage,
   type EditorToPreview,
   type PreviewToEditor,
   type Screen,
@@ -29,6 +31,11 @@ export interface FrameControllerOptions {
   onReset?: (message: string) => void;
   onRenderError?: (nodeId: string, message: string) => void;
   onLoadError?: (path: string, message: string) => void;
+  /**
+   * One of the preview's own packages couldn't be fetched (a `loadError` whose path is its
+   * specifier). Once per frame and package, with the name only: the message came from the frame.
+   */
+  onPackageFailure?: (name: PreviewPackage) => void;
   /** A render was posted to the frame; errors from earlier renders no longer apply. */
   onRender?: (revision: number) => void;
   onRendered?: (message: Extract<PreviewToEditor, { type: 'rendered' }>) => void;
@@ -61,6 +68,8 @@ interface Frame {
   readySeen: boolean;
   /** `load` was posted: the frame is ready and its first load event has fired. */
   loaded: boolean;
+  /** The packages this frame said it couldn't fetch, so each is passed on once. */
+  failedPackages: Set<PreviewPackage>;
 }
 
 export function createFrameController(options: FrameControllerOptions): FrameController {
@@ -98,7 +107,13 @@ export function createFrameController(options: FrameControllerOptions): FrameCon
   function create(reason: 'analysis' | 'reset'): void {
     removeFrame();
     const element = container.ownerDocument.createElement('iframe');
-    const created: Frame = { element, loadEvents: 0, readySeen: false, loaded: false };
+    const created: Frame = {
+      element,
+      loadEvents: 0,
+      readySeen: false,
+      loaded: false,
+      failedPackages: new Set(),
+    };
     element.setAttribute('sandbox', 'allow-scripts'); // never allow-same-origin
     element.setAttribute('title', 'Screen preview');
     element.style.border = '0';
@@ -176,6 +191,10 @@ export function createFrameController(options: FrameControllerOptions): FrameCon
         options.onRenderError?.(message.nodeId, message.message);
         return;
       case 'loadError':
+        if (isPreviewPackage(message.path) && !current.failedPackages.has(message.path)) {
+          current.failedPackages.add(message.path);
+          options.onPackageFailure?.(message.path);
+        }
         options.onLoadError?.(message.path, message.message);
         return;
     }

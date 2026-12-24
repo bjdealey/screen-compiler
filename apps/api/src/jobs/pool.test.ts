@@ -493,7 +493,9 @@ describe('a replacement worker', () => {
   test('is not what the pool’s first workers are, which warm up in full', async () => {
     const pool = makePool({ size: 2 });
 
-    const both = await Promise.all(['a', 'b'].map((client) => pool.run<Info>(client, 'info', null)));
+    const both = await Promise.all(
+      ['a', 'b'].map((client) => pool.run<Info>(client, 'info', null)),
+    );
 
     expect(both.map((info) => info.replacement)).toEqual([false, false]);
   });

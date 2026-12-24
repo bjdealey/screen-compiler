@@ -75,7 +75,14 @@ test('the server stays under 512 MB resident with two at-the-limits jobs running
   const url = `http://127.0.0.1:${port}`;
   const child = spawn(process.execPath, ['--import', REPORT_PEAK, 'apps/api/src/index.ts'], {
     cwd: root,
-    env: { ...process.env, ...deploy.variables, PORT: String(port), SENTRY_DSN: '' },
+    env: {
+      ...process.env,
+      ...deploy.variables,
+      PORT: String(port),
+      // The SDK runs, as it does in production, so it counts against the budget. Nothing
+      // listens at this address, so no event leaves the machine.
+      SENTRY_DSN: 'http://key@127.0.0.1:9/1',
+    },
     stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
   });
 

@@ -18,14 +18,24 @@ export default defineConfig({
     baseURL: external ?? `http://localhost:${port}`,
     trace: 'retain-on-failure',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    {
+      name: 'chromium',
+      use: {
+        ...devices['Desktop Chrome'],
+        // The editor, built here or deployed, has the real Sentry DSN. No test run reaches it.
+        launchOptions: { args: ['--host-resolver-rules=MAP *.sentry.io ~NOTFOUND'] },
+      },
+    },
+  ],
   webServer: external
     ? undefined
     : {
         // The start command Railway runs, after the build it runs. The wait is for /healthz.
         command: 'pnpm build && node apps/api/src/index.ts',
         url: `http://localhost:${port}/healthz`,
-        env: { PORT: String(port) },
+        // An empty SENTRY_DSN keeps the local API's Sentry off.
+        env: { PORT: String(port), SENTRY_DSN: '' },
         reuseExistingServer: !process.env.CI,
         timeout: 240_000,
         stdout: 'pipe',

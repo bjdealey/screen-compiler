@@ -544,7 +544,10 @@ How the frame and the editor work together:
       imports work. The frame fetches every package named in the `load` message's modules before it
       evaluates any of them. A `render` that arrives meanwhile waits, and only the latest is kept.
     - A package that couldn't be fetched throws when required. It's also reported once with
-      `loadError`, whose `path` is the package's specifier (as `tailwindcss` is today).
+      `loadError`, whose `path` is the package's specifier (as `tailwindcss` is today). That is
+      the app's own chunk failing, not uploaded code, so the editor sends Sentry
+      `A preview package couldn't be loaded: <specifier>`, once per frame and package, and
+      nothing the frame said. Only a specifier in `PREVIEW_PACKAGES` counts.
     - A source file gives that module's exports.
     - A css file gives its `classMap`, or `{}` for plain CSS.
     - An asset gives its data URL.

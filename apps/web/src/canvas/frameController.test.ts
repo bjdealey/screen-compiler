@@ -614,4 +614,48 @@ describe("errors from the owner's components", () => {
     expect(capture).not.toHaveBeenCalled();
     expect(captureMessage).not.toHaveBeenCalled();
   });
+
+  test("don't count as a preview package failing", () => {
+    const onPackageFailure = vi.fn();
+    setup({ onPackageFailure });
+    controller.load(payload);
+    const frame = current();
+    say(frame, { type: 'loadError', protocol: 1, path: 'src/A.tsx', message: 'bad' });
+    say(frame, { type: 'loadError', protocol: 1, path: 'tailwindcss', message: 'offline' });
+    say(frame, { type: 'renderError', protocol: 1, nodeId: 'n1', message: 'clsx' });
+    expect(onPackageFailure).not.toHaveBeenCalled();
+  });
+});
+
+describe('a preview package that fails to load', () => {
+  test('is passed on by name, once per frame, and never with its message', () => {
+    const onPackageFailure = vi.fn();
+    const onLoadError = vi.fn();
+    setup({ onPackageFailure, onLoadError });
+    controller.load(payload);
+    const frame = current();
+    const message = "The package 'clsx' couldn't be loaded: offline";
+    say(frame, { type: 'loadError', protocol: 1, path: 'clsx', message });
+    say(frame, { type: 'loadError', protocol: 1, path: 'clsx', message });
+    expect(onPackageFailure.mock.calls).toEqual([['clsx']]);
+    // The owner still sees it on the canvas, each time it's said.
+    expect(onLoadError).toHaveBeenCalledTimes(2);
+    expect(onLoadError).toHaveBeenCalledWith('clsx', message);
+    // This file never reports to Sentry itself: the editor decides what goes there.
+    expect(vi.mocked(Sentry.captureException)).not.toHaveBeenCalled();
+    expect(vi.mocked(Sentry.captureMessage)).not.toHaveBeenCalled();
+  });
+
+  test('is passed on again by the frame of the next analysis', () => {
+    const onPackageFailure = vi.fn();
+    setup({ onPackageFailure });
+    controller.load(payload);
+    say(current(), { type: 'loadError', protocol: 1, path: '@base-ui/react/button', message: 'x' });
+    controller.load(payload);
+    say(current(), { type: 'loadError', protocol: 1, path: '@base-ui/react/button', message: 'x' });
+    expect(onPackageFailure.mock.calls).toEqual([
+      ['@base-ui/react/button'],
+      ['@base-ui/react/button'],
+    ]);
+  });
 });

@@ -1,3 +1,4 @@
+import { reportError } from '../sentry.ts';
 import registryUrl from './registry.json?url';
 
 // The editor's copy of coss ui's files (ADR-0010), written by scripts/vendor-coss.mjs. It is
@@ -35,16 +36,28 @@ function isRegistry(value: unknown): value is CossRegistry {
 export type RegistryResult =
   { ok: true; registry: CossRegistry } | { ok: false; reason: 'failed' | 'outdated' };
 
+/** What a download that fails reports: fixed, with no URL, status or body. */
+export const REGISTRY_FAILURE = 'The coss registry could not be downloaded.';
+
+/**
+ * A download the owner can try again. It is reported, so a copy that keeps failing is seen; an
+ * outdated tab is not, as it is expected after each release.
+ */
+function failed(cause?: unknown): RegistryResult {
+  reportError(REGISTRY_FAILURE, cause);
+  return { ok: false, reason: 'failed' };
+}
+
 async function download(url: string, fetcher: typeof fetch): Promise<RegistryResult> {
   let response: Response;
   let text: string;
   try {
     response = await fetcher(url);
     text = await response.text();
-  } catch {
-    return { ok: false, reason: 'failed' };
+  } catch (error) {
+    return failed(error);
   }
-  if (response.status >= 500 || response.status === 429) return { ok: false, reason: 'failed' };
+  if (response.status >= 500 || response.status === 429) return failed();
   try {
     const parsed: unknown = JSON.parse(text);
     if (response.ok && isRegistry(parsed)) return { ok: true, registry: parsed };

@@ -1,7 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
-import { createRegistryLoader, type CossRegistry } from './registry.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { reportError } from '../sentry.ts';
+import { createRegistryLoader, REGISTRY_FAILURE, type CossRegistry } from './registry.ts';
+
+vi.mock('../sentry.ts', () => ({ reportError: vi.fn() }));
 
 const registry = JSON.parse(
   fs.readFileSync(path.join(import.meta.dirname, 'registry.json'), 'utf8'),
@@ -36,6 +39,10 @@ describe('the copy of coss', () => {
 });
 
 describe('createRegistryLoader', () => {
+  afterEach(() => {
+    vi.mocked(reportError).mockClear();
+  });
+
   const answer =
     (body: string, status = 200) =>
     () =>
@@ -69,5 +76,33 @@ describe('createRegistryLoader', () => {
   ])('says the tab is outdated when the server answers with %s', async (_name, body, status) => {
     const load = createRegistryLoader(answer(body, status), '/r.json');
     expect(await load()).toEqual({ ok: false, reason: 'outdated' });
+  });
+
+  it('reports a download that fails, with a fixed message and the cause', async () => {
+    const offline = new Error('offline');
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockRejectedValueOnce(offline)
+      .mockImplementationOnce(answer('secret body', 503))
+      .mockImplementationOnce(answer('slow down', 429));
+    const load = createRegistryLoader(fetcher, '/r.json');
+    await load();
+    await load();
+    await load();
+
+    expect(REGISTRY_FAILURE).toBe('The coss registry could not be downloaded.');
+    expect(vi.mocked(reportError).mock.calls).toEqual([
+      [REGISTRY_FAILURE, offline],
+      [REGISTRY_FAILURE, undefined],
+      [REGISTRY_FAILURE, undefined],
+    ]);
+  });
+
+  it('reports nothing for an outdated tab or a copy that arrives', async () => {
+    await createRegistryLoader(answer('<!doctype html>'), '/r.json')();
+    await createRegistryLoader(answer('no', 404), '/r.json')();
+    await createRegistryLoader(answer(small), '/r.json')();
+
+    expect(reportError).not.toHaveBeenCalled();
   });
 });

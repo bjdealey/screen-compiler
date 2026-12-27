@@ -610,11 +610,18 @@ How the frame and the editor work together:
 | `/` and other editor pages          | `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src 'self'; connect-src 'self' <Sentry ingest origin>; object-src 'none'; base-uri 'none'; frame-ancestors 'none'` |
 | `/preview.html`                     | `Content-Security-Policy: sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; base-uri 'none'; frame-ancestors 'self'`               |
 | `/assets/*` used by `/preview.html` | `Access-Control-Allow-Origin: *`: the frame's opaque origin loads Vite's `crossorigin` module scripts                                                                                                                                                   |
-| everything                          | `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`                                                                                                                                                                                       |
+| everything                          | `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Strict-Transport-Security: max-age=31536000`                                                                                                                                        |
 
 A file found in `/assets/` also gets `Cache-Control: public, max-age=31536000, immutable`: Vite
 names each by its content hash, so a new build never reuses a name. Pages, and a missing asset
 (which the editor page answers), get no `Cache-Control`.
+
+HSTS has no `includeSubDomains` or `preload`, so a custom domain added later doesn't force HTTPS
+on its owner's other hosts. Browsers ignore it over plain HTTP, so local runs are unaffected.
+
+A path ending in `.map` answers `404`, even when the file is in `apps/web/dist`. The build
+keeps its source maps there (`sourcemap: 'hidden'`, so no script points at them) only for the
+Sentry upload at release time.
 
 The Sentry ingest origin comes from the DSN in `sentry.config.json`.
 

@@ -371,6 +371,9 @@ The template's body (`status`, `sha`, `version`), plus `checks: { webDist, worke
   - A job running over 10 s is stopped by terminating its worker. A worker that exits or runs
     out of memory fails its job the same way (`503 WORK_LIMIT_EXCEEDED`, with the reason). The
     worker is then replaced.
+  - A worker that dies after it was ready (an uncaught error or an exit), with or without a
+    job, sends the fixed Sentry message `A job worker stopped unexpectedly.`, never what it
+    threw.
   - Each worker runs one job and is then replaced. A replacement loads TypeScript's libs and
     React's types before it takes a job. Once no job has been running or waiting for 250 ms,
     each ready worker with no job warms up with an export of a built-in one-file screen, and

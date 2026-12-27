@@ -352,6 +352,15 @@ describe('the test job kinds', () => {
     expect(exit).toHaveBeenCalledExactlyOnceWith(3);
   });
 
+  test('throwsLater never answers, and throws its input from a timer', () => {
+    vi.useFakeTimers();
+    const answer = testHandlers.throwsLater?.('export const secret = 1');
+    expect(answer).toBeInstanceOf(Promise);
+    expect(() => vi.runOnlyPendingTimers()).toThrow(
+      new TypeError('unexpected token in export const secret = 1'),
+    );
+  });
+
   test('throwsInput quotes its input in what it throws', () => {
     expect(() => testHandlers.throwsInput?.('export const secret = 1')).toThrow(
       new TypeError('unexpected token in export const secret = 1'),

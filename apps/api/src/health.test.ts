@@ -149,5 +149,6 @@ describe('the warm-up analysis', () => {
     await import('./jobs/handlers.ts');
 
     expect(analyzed).toHaveBeenCalledExactlyOnceWith(WARM_UP_REQUEST);
-  });
+    // Loading the handlers runs a whole warm-up export, cold (#157): it passed 5 s in CI.
+  }, 20_000);
 });

@@ -38,7 +38,16 @@ export interface PoolOptions {
   idleDelayMs?: number;
   /** The module whose `handlers` export the workers run. */
   handlers?: URL;
+  /**
+   * Called with `WORKER_CRASHED` when a worker that had said it was ready dies (an uncaught error
+   * or an exit), with or without a job: a server bug, not the request's doing. Never with what the
+   * worker threw, which can quote uploaded input.
+   */
+  onCrash?: (message: string) => void;
 }
+
+/** What `onCrash` is told: fixed text. */
+export const WORKER_CRASHED = 'A job worker stopped unexpectedly.';
 
 interface Queued {
   clientKey: string;
@@ -125,10 +134,11 @@ function workLimit(reason: WorkLimitReason): ApiFailure {
  * the missing workers start without waiting for a job to ask.
  */
 export class WorkerPool {
-  readonly limits: Readonly<Required<Omit<PoolOptions, 'handlers'>>>;
+  readonly limits: Readonly<Required<Omit<PoolOptions, 'handlers' | 'onCrash'>>>;
   /** Workers started so far, for tests and metrics. */
   spawned = 0;
   private readonly handlers: string;
+  private readonly onCrash?: (message: string) => void;
 
   private readonly slots = new Set<Slot>();
   private readonly queue: Queued[] = [];
@@ -157,6 +167,7 @@ export class WorkerPool {
       idleDelayMs: options.idleDelayMs ?? 250,
     };
     this.handlers = (options.handlers ?? DEFAULT_HANDLERS).href;
+    this.onCrash = options.onCrash;
     this.pump();
   }
 
@@ -380,6 +391,9 @@ export class WorkerPool {
     const job = slot.job;
     slot.job = undefined;
     this.retire(slot);
+    // A time or memory limit is the request's doing; a worker that never got ready is a startup
+    // failure, which fails its job with a 500 that is reported already.
+    if (reason === 'crash' && slot.ready) this.onCrash?.(WORKER_CRASHED);
     if (job) {
       clearTimeout(job.timer);
       this.clients.delete(job.clientKey);

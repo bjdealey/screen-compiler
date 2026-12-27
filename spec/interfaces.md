@@ -377,6 +377,9 @@ The template's body (`status`, `sha`, `version`), plus `checks: { webDist, worke
   per request. It keeps nothing from one request to the next.
 - **Client key:** used for the rate limit and the one-job rule. It's the right-most entry of
   `X-Forwarded-For`, which Railway's edge appends, then `X-Real-IP`, then the socket address.
+  An IPv6 address counts as its /64 (`2001:db8:1:2::/64`), the block one line or phone is
+  usually given, so a client can't reset its count by moving within it. An IPv4-mapped address
+  counts as its IPv4 address.
   Verify checks on staging that a client-sent header can't change it. Counters live in memory,
   in a fixed one-minute window.
 - **Logs:** each request log holds the method, path, status, duration, body size, file count

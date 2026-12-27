@@ -49,8 +49,8 @@ that can't reach the network (ADR-0005), and its JS budget is 150 kB gzipped.
 
 ### Fetch coss files from the coss site
 
-- Rejected: the editor's policy allows requests only to its own origin, and the files would change
-  without notice.
+- Rejected: the editor's policy allows requests only to its own origin and Sentry's ingest origin,
+  and the files would change without notice.
 
 ### Load only the icons a project uses
 
@@ -71,3 +71,7 @@ that can't reach the network (ADR-0005), and its JS budget is 150 kB gzipped.
 - A project can now hold files the owner's app doesn't have yet, so the editor gives the command that
   adds them there.
 - The export is unaffected: it's still a file that imports the owner's components.
+
+## Amendments
+
+- 2026-12-27: The reason for not fetching coss files said the editor's policy allows requests only to its own origin. Its `connect-src` also allows Sentry's ingest origin (`apps/api/src/headers.ts`, spec/interfaces.md section 8); the reason now says so. The decision is unchanged.

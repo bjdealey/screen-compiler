@@ -390,6 +390,17 @@ describe('/api rate limit', () => {
     expect((await post(app, validBody, as('1.1.1.1'))).status).toBe(200);
   });
 
+  test('an IPv6 client can’t dodge the limit by moving around its /64', async () => {
+    const { app } = clocked();
+    for (let i = 0; i < 60; i++) {
+      expect((await post(app, validBody, as(`2001:db8:1:2::${(i + 1).toString(16)}`))).status).toBe(
+        200,
+      );
+    }
+    expect((await post(app, validBody, as('2001:db8:1:2:ffff::1'))).status).toBe(429);
+    expect((await post(app, validBody, as('2001:db8:1:3::1'))).status).toBe(200);
+  });
+
   test('a client can’t dodge the limit by adding to X-Forwarded-For', async () => {
     const { app } = clocked();
     for (let i = 0; i < 60; i++) await post(app, validBody, as(`${i}.9.9.9, 3.3.3.3`));

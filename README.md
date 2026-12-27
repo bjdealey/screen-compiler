@@ -21,6 +21,9 @@ pnpm build
 SENTRY_DSN= node apps/api/src/index.ts
 ```
 
+On Windows, run the last line in Git Bash. PowerShell and cmd can't set an empty variable, so
+the API would fall back to the DSN in `sentry.config.json` and send your local errors to Sentry.
+
 Then open http://localhost:3000. The API serves the built editor from `apps/web/dist` on port 3000;
 `WEB_DIST` and `PORT` change those. `/healthz` answers 503 until the export workers have warmed up.
 An empty `SENTRY_DSN` keeps local errors out of the Sentry project; without it, the API reports to

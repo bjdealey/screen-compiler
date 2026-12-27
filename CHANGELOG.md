@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - 2026-12-27
+
+### Fixed
+
+- report crashed job workers to Sentry (#160) (#162)
+- report coss registry download failures to Sentry (#159) (#161)
+- warm up replacement workers while they wait, so exports stay within 1.5 s (#157) (#158)
+- rate-limit an IPv6 client by its /64 (#153) (#155)
+- send HSTS and stop serving source maps (#152) (#154)
+
 ## [0.1.0] - 2026-12-24
 
 ### Added

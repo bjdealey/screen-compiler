@@ -371,12 +371,22 @@ The template's body (`status`, `sha`, `version`), plus `checks: { webDist, worke
   - A job running over 10 s is stopped by terminating its worker. A worker that exits or runs
     out of memory fails its job the same way (`503 WORK_LIMIT_EXCEEDED`, with the reason). The
     worker is then replaced.
+  - A worker that dies after it was ready (an uncaught error or an exit), with or without a
+    job, sends the fixed Sentry message `A job worker stopped unexpectedly.`, never what it
+    threw.
+  - Each worker runs one job and is then replaced. A replacement loads TypeScript's libs and
+    React's types before it takes a job. Once no job has been running or waiting for 250 ms,
+    each ready worker with no job warms up with an export of a built-in one-file screen, and
+    stops at its next step when a job arrives. The warm-up never sees client input.
 - **Queue:** at most 8 jobs wait across all clients, and each client has at most one job
   running or waiting.
 - **Isolation:** each worker loads React's types once and builds an in-memory compiler host
   per request. It keeps nothing from one request to the next.
 - **Client key:** used for the rate limit and the one-job rule. It's the right-most entry of
   `X-Forwarded-For`, which Railway's edge appends, then `X-Real-IP`, then the socket address.
+  An IPv6 address counts as its /64 (`2001:db8:1:2::/64`), the block one line or phone is
+  usually given, so a client can't reset its count by moving within it. An IPv4-mapped address
+  counts as its IPv4 address.
   Verify checks on staging that a client-sent header can't change it. Counters live in memory,
   in a fixed one-minute window.
 - **Logs:** each request log holds the method, path, status, duration, body size, file count
@@ -610,11 +620,18 @@ How the frame and the editor work together:
 | `/` and other editor pages          | `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src 'self'; connect-src 'self' <Sentry ingest origin>; object-src 'none'; base-uri 'none'; frame-ancestors 'none'` |
 | `/preview.html`                     | `Content-Security-Policy: sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; base-uri 'none'; frame-ancestors 'self'`               |
 | `/assets/*` used by `/preview.html` | `Access-Control-Allow-Origin: *`: the frame's opaque origin loads Vite's `crossorigin` module scripts                                                                                                                                                   |
-| everything                          | `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`                                                                                                                                                                                       |
+| everything                          | `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Strict-Transport-Security: max-age=31536000`                                                                                                                                        |
 
 A file found in `/assets/` also gets `Cache-Control: public, max-age=31536000, immutable`: Vite
 names each by its content hash, so a new build never reuses a name. Pages, and a missing asset
 (which the editor page answers), get no `Cache-Control`.
+
+HSTS has no `includeSubDomains` or `preload`, so a custom domain added later doesn't force HTTPS
+on its owner's other hosts. Browsers ignore it over plain HTTP, so local runs are unaffected.
+
+A path ending in `.map` answers `404`, even when the file is in `apps/web/dist`. The build
+keeps its source maps there (`sourcemap: 'hidden'`, so no script points at them) only for the
+Sentry upload at release time.
 
 The Sentry ingest origin comes from the DSN in `sentry.config.json`.
 

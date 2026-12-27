@@ -1,7 +1,7 @@
 import { Worker } from 'node:worker_threads';
 import { LIMITS } from '@screen-compiler/shared';
 import { ApiFailure } from '../errors.ts';
-import type { JobMessage, WorkerData, WorkerMessage } from './run.ts';
+import type { IdleMessage, JobMessage, WorkerData, WorkerMessage } from './run.ts';
 
 export type WorkLimitReason = 'time' | 'memory' | 'crash';
 
@@ -30,9 +30,24 @@ export interface PoolOptions {
    */
   startupBackoffMs?: number;
   maxBackoffMs?: number;
+  /**
+   * How long the pool must have had no job running or waiting before it tells its ready workers
+   * they are idle, so a client's next request, sent as its last one is answered, doesn't find a
+   * warm-up under way.
+   */
+  idleDelayMs?: number;
   /** The module whose `handlers` export the workers run. */
   handlers?: URL;
+  /**
+   * Called with `WORKER_CRASHED` when a worker that had said it was ready dies (an uncaught error
+   * or an exit), with or without a job: a server bug, not the request's doing. Never with what the
+   * worker threw, which can quote uploaded input.
+   */
+  onCrash?: (message: string) => void;
 }
+
+/** What `onCrash` is told: fixed text. */
+export const WORKER_CRASHED = 'A job worker stopped unexpectedly.';
 
 interface Queued {
   clientKey: string;
@@ -46,6 +61,8 @@ interface Slot {
   worker: Worker;
   /** The handlers are loaded and the worker has said so. */
   ready: boolean;
+  /** The worker has been told it is idle, and may be warming up. */
+  toldIdle: boolean;
   dead: boolean;
   /** The startup deadline: set at spawn, cleared when the worker is ready or gone. */
   startupTimer?: NodeJS.Timeout;
@@ -107,8 +124,9 @@ function workLimit(reason: WorkLimitReason): ApiFailure {
  * soon as the stopped thread has exited. Until then the thread still holds its heap, so it counts
  * as one of the `size`: there are never more compilers in memory than that. A job can still follow
  * another faster than a replacement gets ready, and then it waits for one, so every worker started
- * after the first has been ready is told it is a replacement, to warm up with only what a job
- * can't do without (see handlers.ts).
+ * after the first has been ready is told it is a replacement, to load only what a job can't do
+ * without before it says it is ready (see handlers.ts). A worker that is ready with no job is told
+ * it is idle, and warms up further until a job arrives; one handed a job first is never told.
  *
  * A worker that dies or hangs before it is ready, or dies without a job, is a broken server, not
  * a client's job being too big: its job fails with a plain Error (a 500), the waiting jobs fail
@@ -116,10 +134,11 @@ function workLimit(reason: WorkLimitReason): ApiFailure {
  * the missing workers start without waiting for a job to ask.
  */
 export class WorkerPool {
-  readonly limits: Readonly<Required<Omit<PoolOptions, 'handlers'>>>;
+  readonly limits: Readonly<Required<Omit<PoolOptions, 'handlers' | 'onCrash'>>>;
   /** Workers started so far, for tests and metrics. */
   spawned = 0;
   private readonly handlers: string;
+  private readonly onCrash?: (message: string) => void;
 
   private readonly slots = new Set<Slot>();
   private readonly queue: Queued[] = [];
@@ -131,6 +150,8 @@ export class WorkerPool {
   private noSpawnUntil = 0;
   /** Starts the workers that are missing once a backoff has passed; at most one is ever set. */
   private retryTimer?: NodeJS.Timeout;
+  /** Tells the ready workers they are idle once the pool has been quiet for `idleDelayMs`. */
+  private idleTimer?: NodeJS.Timeout;
 
   constructor(options: PoolOptions = {}) {
     this.limits = {
@@ -143,8 +164,10 @@ export class WorkerPool {
       startupTimeoutMs: options.startupTimeoutMs ?? 10_000,
       startupBackoffMs: options.startupBackoffMs ?? 1_000,
       maxBackoffMs: options.maxBackoffMs ?? 30_000,
+      idleDelayMs: options.idleDelayMs ?? 250,
     };
     this.handlers = (options.handlers ?? DEFAULT_HANDLERS).href;
+    this.onCrash = options.onCrash;
     this.pump();
   }
 
@@ -190,6 +213,7 @@ export class WorkerPool {
   async close(): Promise<void> {
     this.closed = true;
     this.clearRetry();
+    clearTimeout(this.idleTimer);
     const failure = new Error('The worker pool is closed.');
     for (const job of this.queue.splice(0)) job.reject(failure);
     const stopping: Promise<number>[] = [];
@@ -220,6 +244,34 @@ export class WorkerPool {
     }
     // Nothing can ever take these jobs: no worker exists and none may start yet.
     if (this.queue.length > 0 && this.slots.size === 0) this.failQueued(startupFailure());
+    this.offerIdle();
+  }
+
+  /**
+   * Once no job has been running or waiting for `idleDelayMs`, tells each worker that is ready
+   * with no job that it is idle (once), so it can warm up. Never beside a job: on a host with few
+   * CPUs, a warm-up slows the job on the other worker down. A worker handed a job first is never
+   * told.
+   */
+  private offerIdle(): void {
+    const quiet = this.queue.length === 0 && this.load.running === 0;
+    if (!quiet || this.closed) {
+      clearTimeout(this.idleTimer);
+      this.idleTimer = undefined;
+      return;
+    }
+    const untold = [...this.slots].some((slot) => slot.ready && !slot.dead && !slot.toldIdle);
+    if (!untold || this.idleTimer) return;
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = undefined;
+      for (const slot of this.slots) {
+        if (!slot.ready || slot.dead || slot.job || slot.toldIdle) continue;
+        slot.toldIdle = true;
+        slot.worker.postMessage({ idle: true } satisfies IdleMessage);
+      }
+    }, this.limits.idleDelayMs);
+    // A pending warm-up never keeps the server alive.
+    this.idleTimer.unref();
   }
 
   /** Starts workers up to `size`, unless a startup failure has put them in backoff. */
@@ -248,7 +300,7 @@ export class WorkerPool {
       },
     });
     this.spawned += 1;
-    const slot: Slot = { worker, ready: false, dead: false };
+    const slot: Slot = { worker, ready: false, toldIdle: false, dead: false };
     worker.on('message', (message: WorkerMessage) => this.onMessage(slot, message));
     worker.on('error', (error: Error & { code?: string }) => {
       this.lose(slot, error.code === 'ERR_WORKER_OUT_OF_MEMORY' ? 'memory' : 'crash');
@@ -301,6 +353,7 @@ export class WorkerPool {
       this.hasBeenReady = true;
       clearTimeout(slot.startupTimer);
       this.startJobTimer(slot);
+      this.offerIdle();
       return;
     }
     const job = slot.job;
@@ -338,6 +391,9 @@ export class WorkerPool {
     const job = slot.job;
     slot.job = undefined;
     this.retire(slot);
+    // A time or memory limit is the request's doing; a worker that never got ready is a startup
+    // failure, which fails its job with a 500 that is reported already.
+    if (reason === 'crash' && slot.ready) this.onCrash?.(WORKER_CRASHED);
     if (job) {
       clearTimeout(job.timer);
       this.clients.delete(job.clientKey);

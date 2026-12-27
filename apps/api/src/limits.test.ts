@@ -32,6 +32,41 @@ describe('clientKey', () => {
   test('prefers X-Forwarded-For over X-Real-IP', () => {
     expect(clientKey(h({ 'x-forwarded-for': '1.1.1.1', 'x-real-ip': '2.2.2.2' }))).toBe('1.1.1.1');
   });
+
+  // An IPv6 client usually has a whole /64, so keying each address would let it pick a new one
+  // for every burst of requests.
+  test('keys an IPv6 client by its /64, however the address is written', () => {
+    for (const address of [
+      '2001:db8:1:2::1',
+      '2001:0db8:0001:0002:aaaa::1',
+      '2001:DB8:1:2:FFFF:FFFF:FFFF:FFFF',
+      '2001:db8:1:2:0:0:0:0',
+    ]) {
+      expect(clientKey(h({ 'x-forwarded-for': address })), address).toBe('2001:db8:1:2::/64');
+    }
+    expect(clientKey(h({ 'x-forwarded-for': '2001:db8:1:3::1' }))).toBe('2001:db8:1:3::/64');
+  });
+
+  test('expands :: wherever it is', () => {
+    expect(clientKey(h({ 'x-forwarded-for': '::1' }))).toBe('0:0:0:0::/64');
+    expect(clientKey(h({ 'x-forwarded-for': '2001:db8::' }))).toBe('2001:db8:0:0::/64');
+    expect(clientKey(h({ 'x-forwarded-for': '::2001:db8:1:2:3' }))).toBe('0:0:0:2001::/64');
+    expect(clientKey(h({ 'x-forwarded-for': '64:ff9b::192.0.2.1' }))).toBe('64:ff9b:0:0::/64');
+  });
+
+  test('keys an IPv4-mapped address as IPv4, and ignores a zone or brackets', () => {
+    expect(clientKey(h({}), '::ffff:203.0.113.7')).toBe('203.0.113.7');
+    expect(clientKey(h({ 'x-forwarded-for': '::FFFF:203.0.113.7' }))).toBe('203.0.113.7');
+    expect(clientKey(h({ 'x-real-ip': 'fe80::1%eth0' }))).toBe('fe80:0:0:0::/64');
+    expect(clientKey(h({ 'x-forwarded-for': '[2001:db8:1:2::9]' }))).toBe('2001:db8:1:2::/64');
+  });
+
+  test('leaves IPv4, and anything that is not an address, as it is', () => {
+    expect(clientKey(h({ 'x-forwarded-for': '203.0.113.7' }))).toBe('203.0.113.7');
+    expect(clientKey(h({ 'x-forwarded-for': 'evil' }))).toBe('evil');
+    expect(clientKey(h({ 'x-forwarded-for': '2001:db8::zz' }))).toBe('2001:db8::zz');
+    expect(clientKey(h({}))).toBe('unknown');
+  });
 });
 
 describe('RateLimiter', () => {

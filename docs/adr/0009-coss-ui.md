@@ -21,7 +21,8 @@ must stay under 250 kB gzipped, and nothing may reach the sandboxed preview.
   distributed as source to copy, not as an npm package.
 - Add to `apps/web` at runtime: `@base-ui/react`, `class-variance-authority`, `clsx` and
   `tailwind-merge`. Add for the build: `tailwindcss` and `@tailwindcss/vite`.
-- Leave out Button's `loading` state and Spinner, so `lucide-react` isn't needed.
+- Leave out Button's `loading` state and Spinner, so `lucide-react` isn't needed. (ADR-0010
+  later adds `lucide-react` to `apps/web`, for the preview only.)
 - Keep native `<select>`, radio and range inputs, styled to match, and keep the existing dialog and project-list
   behaviour. Don't add coss Select, Menu, Dialog or Alert Dialog.
 - Override the coss tokens and states that miss WCAG 2.2 AA (`spec/SPEC-editor-design.md`).
@@ -51,3 +52,7 @@ must stay under 250 kB gzipped, and nothing may reach the sandboxed preview.
 - The copied files are ours to maintain. An update is a deliberate copy from a newer commit.
 - Tailwind now has two uses that must stay apart: compiled at build time for the editor, and the
   browser runtime in the preview (ADR-0008).
+
+## Amendments
+
+- 2026-12-27: Pointed the `lucide-react` bullet at ADR-0010, which adds `lucide-react` to `apps/web` for the preview. The editor still doesn't use it, so this decision stands.

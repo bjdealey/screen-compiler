@@ -1,3 +1,4 @@
+import { isIPv6 } from 'node:net';
 import { LIMITS, appPathSchema, type Limits } from '@screen-compiler/shared';
 import { ApiFailure, invalidBody } from './errors.ts';
 
@@ -12,15 +13,50 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8');
 
 /**
- * Who a request is from, for the rate limit. Railway's edge appends the real address to
- * X-Forwarded-For, so the right-most entry is the one a client can't choose.
+ * Who a request is from, for the rate limit and the one-job rule. Railway's edge appends the real
+ * address to X-Forwarded-For, so the right-most entry is the one a client can't choose.
  */
 export function clientKey(headers: Headers, socketAddress?: string): string {
   const forwarded = headers.get('x-forwarded-for')?.split(',').at(-1)?.trim();
-  if (forwarded) return forwarded;
+  if (forwarded) return addressKey(forwarded);
   const real = headers.get('x-real-ip')?.trim();
-  if (real) return real;
-  return socketAddress || 'unknown';
+  if (real) return addressKey(real);
+  return socketAddress ? addressKey(socketAddress) : 'unknown';
+}
+
+/**
+ * An IPv6 address as its /64, the block one home line or phone is usually given, so a client
+ * can't reset its count by moving to another address in it. An IPv4-mapped address is its IPv4
+ * address. IPv4, and anything that isn't an address, is kept as it is.
+ */
+function addressKey(address: string): string {
+  let text = address;
+  if (text.startsWith('[') && text.includes(']')) text = text.slice(1, text.indexOf(']'));
+  const zone = text.indexOf('%');
+  if (zone !== -1) text = text.slice(0, zone);
+  if (!isIPv6(text)) return address;
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(text);
+  if (mapped?.[1]) return mapped[1];
+  const prefix = ipv6Groups(text)
+    .slice(0, 4)
+    .map((group) => group.toString(16));
+  return `${prefix.join(':')}::/64`;
+}
+
+/** The eight 16-bit groups of an address `isIPv6` accepted. */
+function ipv6Groups(address: string): number[] {
+  let text = address;
+  // A dotted IPv4 tail, as in 64:ff9b::192.0.2.1, is the last two groups.
+  const dotted = /(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(text);
+  if (dotted) {
+    const [a, b, c, d] = dotted.slice(1).map(Number) as [number, number, number, number];
+    text = `${text.slice(0, dotted.index)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+  }
+  const [head = '', tail] = text.split('::');
+  const front = head ? head.split(':') : [];
+  const back = tail ? tail.split(':') : [];
+  const zeros = tail === undefined ? [] : Array<string>(8 - front.length - back.length).fill('0');
+  return [...front, ...zeros, ...back].map((group) => parseInt(group, 16));
 }
 
 /** A fixed one-minute window per client, counted in memory. */

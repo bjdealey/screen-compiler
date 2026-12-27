@@ -17,7 +17,7 @@ const app = createApp({
   release: current,
   webDist: process.env.WEB_DIST ?? 'apps/web/dist',
   // Its workers start warming up now; /healthz answers 503 until they have.
-  pool: new WorkerPool(),
+  pool: new WorkerPool({ onCrash: reportMessage }),
   onError: reportError,
   log: logToConsole,
   onBusy: reportMessage,

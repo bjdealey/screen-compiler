@@ -49,6 +49,18 @@ export const PREVIEW_CSP = [
  */
 export const ASSET_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 
+/**
+ * Browsers that have seen this use HTTPS for the host for a year. No includeSubDomains or
+ * preload: a custom domain added later shouldn't force HTTPS on its owner's other hosts.
+ * Browsers ignore it over plain HTTP, so local runs are unaffected.
+ */
+export const HSTS = 'max-age=31536000';
+
+/** A source map: Sentry gets them at release time, and nothing else should. */
+export function isSourceMapPath(path: string): boolean {
+  return path.endsWith('.map');
+}
+
 function isApiPath(path: string): boolean {
   return path === '/api' || path.startsWith('/api/');
 }
@@ -65,6 +77,7 @@ export function securityHeaders(sentryDsn: string | undefined) {
     const headers = c.res.headers;
     headers.set('X-Content-Type-Options', 'nosniff');
     headers.set('Referrer-Policy', 'no-referrer');
+    headers.set('Strict-Transport-Security', HSTS);
     if (isApiPath(path)) return;
     headers.set('Content-Security-Policy', path === '/preview.html' ? PREVIEW_CSP : editor);
     // The preview frame's opaque origin loads Vite's `crossorigin` module scripts from here.

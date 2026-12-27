@@ -57,3 +57,11 @@ test('tells V8 to favour memory before the pool starts its workers', async () =>
     vi.mocked(WorkerPool).mock.invocationCallOrder[0] ?? 0,
   );
 });
+
+test('reports a crashed job worker to Sentry as a message', async () => {
+  const { WorkerPool } = await import('./jobs/pool.ts');
+  const { reportMessage } = await import('./sentry.ts');
+  await import('./index.ts');
+
+  expect(vi.mocked(WorkerPool).mock.calls[0]?.[0]).toEqual({ onCrash: reportMessage });
+});

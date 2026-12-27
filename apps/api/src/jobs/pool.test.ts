@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { ApiFailure } from '../errors.ts';
-import { backoffMs, WorkerPool, type PoolOptions } from './pool.ts';
+import { backoffMs, WORKER_CRASHED, WorkerPool, type PoolOptions } from './pool.ts';
 
 const TEST_HANDLERS = new URL('./testJobs.ts', import.meta.url);
 const BROKEN_HANDLERS = new URL('./brokenJobs.ts', import.meta.url);
@@ -735,5 +735,64 @@ describe('closing', () => {
     await pool.close();
     expect((await settled).map((r) => r.status)).toEqual(['rejected', 'rejected']);
     await expect(pool.run('c', 'echo', 1)).rejects.toThrow('closed');
+  });
+});
+
+// A crash is a server bug, not the request's doing, so it reaches Sentry (#160).
+describe('a worker that crashes after it was ready', () => {
+  test('is reported once, with a fixed message, when it exits during a job', async () => {
+    const onCrash = vi.fn();
+    const pool = makePool({ size: 1, onCrash });
+    await expect.poll(() => pool.warm).toBe(true);
+
+    const stopped = await failure(pool.run('a', 'crash', null));
+
+    expect(stopped.details).toEqual({ reason: 'crash' });
+    expect(WORKER_CRASHED).toBe('A job worker stopped unexpectedly.');
+    expect(onCrash.mock.calls).toEqual([[WORKER_CRASHED]]);
+  });
+
+  test('is reported without anything it threw, when an uncaught error ends it', async () => {
+    const onCrash = vi.fn();
+    const pool = makePool({ size: 1, onCrash });
+    await expect.poll(() => pool.warm).toBe(true);
+
+    await failure(pool.run('a', 'throwsLater', 'export const secret = 1'));
+
+    expect(onCrash.mock.calls).toEqual([[WORKER_CRASHED]]);
+  });
+
+  test('is reported when it dies while idle', async () => {
+    const onCrash = vi.fn();
+    makePool({ handlers: DYING_HANDLERS, size: 1, startupBackoffMs: 60_000, onCrash });
+
+    await vi.waitFor(() => expect(onCrash.mock.calls).toEqual([[WORKER_CRASHED]]), {
+      timeout: 5_000,
+    });
+  });
+
+  test('is not reported for a job over its time, a heap blow-up or a finished job', async () => {
+    const onCrash = vi.fn();
+    const pool = makePool({ size: 1, timeoutMs: 300, onCrash });
+    await failure(pool.run('a', 'slow', null));
+    await failure(pool.run('a', 'memory', null));
+    await pool.run('a', 'echo', 1);
+    await expect.poll(() => pool.warm).toBe(true);
+
+    expect(onCrash).not.toHaveBeenCalled();
+  });
+
+  test('is not reported when it never got ready', async () => {
+    const onCrash = vi.fn();
+    const pool = makePool({
+      handlers: BROKEN_HANDLERS,
+      size: 1,
+      startupBackoffMs: 60_000,
+      onCrash,
+    });
+    await pool.run('a', 'echo', null).catch(() => undefined);
+    await sleep(300);
+
+    expect(onCrash).not.toHaveBeenCalled();
   });
 });

@@ -61,6 +61,13 @@ export const handlers: JobHandlers = {
   tooLarge: () => serializeWithin('too long', 1),
   /** A worker that exits in the middle of a job. */
   crash: () => process.exit(3),
+  /** A worker that dies of an uncaught error, which quotes the job's input, in the middle of a job. */
+  throwsLater: (payload) => {
+    setTimeout(() => {
+      throw new TypeError(`unexpected token in ${String(payload)}`);
+    }, 0);
+    return new Promise(() => undefined);
+  },
   throws: () => {
     throw new Error('the job failed');
   },

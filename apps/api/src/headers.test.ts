@@ -15,6 +15,7 @@ function webDist(): string {
   writeFileSync(join(dir, 'index.html'), '<html>editor</html>');
   writeFileSync(join(dir, 'preview.html'), '<html>preview</html>');
   writeFileSync(join(dir, 'assets', 'app.js'), 'export {};');
+  writeFileSync(join(dir, 'assets', 'app.js.map'), '{"version":3,"sources":["src/secret.ts"]}');
   return dir;
 }
 
@@ -120,13 +121,37 @@ describe('caching', () => {
   });
 });
 
+describe('source maps', () => {
+  // Sentry gets them at release time and the build leaves no sourceMappingURL, so nothing needs them.
+  test('a .map file is never served, even when the build left it in /assets/', async () => {
+    const res = await appWith().request('/assets/app.js.map');
+    expect(res.status).toBe(404);
+    expect(await res.text()).not.toContain('sources');
+    expect(res.headers.get('cache-control')).toBeNull();
+  });
+
+  test('a missing .map file is a 404 too, not the editor page', async () => {
+    const res = await appWith().request('/assets/missing-abc123.js.map');
+    expect(res.status).toBe(404);
+    expect(await res.text()).not.toContain('editor');
+  });
+
+  test('the file the map is for is still served', async () => {
+    const res = await appWith().request('/assets/app.js');
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('export {};');
+  });
+});
+
 describe('every response', () => {
   test.each(['/', '/preview.html', '/assets/app.js', '/healthz', '/api/nope', '/api'])(
-    '%s sends nosniff and no-referrer',
+    '%s sends nosniff, no-referrer and HSTS',
     async (path) => {
       const res = await appWith().request(path);
       expect(res.headers.get('x-content-type-options')).toBe('nosniff');
       expect(res.headers.get('referrer-policy')).toBe('no-referrer');
+      // A year, as section 8 says, and nothing that would reach a custom domain's other hosts.
+      expect(res.headers.get('strict-transport-security')).toBe('max-age=31536000');
     },
   );
 
@@ -139,6 +164,7 @@ describe('every response', () => {
     expect(res.status).toBe(404);
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');
     expect(res.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(res.headers.get('strict-transport-security')).toBe('max-age=31536000');
   });
 });
 

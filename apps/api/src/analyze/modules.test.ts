@@ -101,7 +101,8 @@ describe('compileModules on fixtures/components', () => {
         );
       }
     }
-  });
+    // The file's first full analysis, cold: it took 4.9 s in CI, next to the 5 s default.
+  }, 20_000);
 });
 
 describe('compileModules output', () => {

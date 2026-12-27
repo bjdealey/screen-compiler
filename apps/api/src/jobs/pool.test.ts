@@ -10,6 +10,8 @@ const BROKEN_HANDLERS = new URL('./brokenJobs.ts', import.meta.url);
 const HANGING_HANDLERS = new URL('./hangingJobs.ts', import.meta.url);
 const DYING_HANDLERS = new URL('./dyingJobs.ts', import.meta.url);
 const SLOW_LOAD_HANDLERS = new URL('./slowLoadJobs.ts', import.meta.url);
+const WARM_UP_HANDLERS = new URL('./warmUpJobs.ts', import.meta.url);
+const FAILING_WARM_UP_HANDLERS = new URL('./failingWarmUpJobs.ts', import.meta.url);
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -217,6 +219,7 @@ describe('work limits', () => {
       heapMb: 160,
       youngHeapMb: 16,
       codeRangeMb: 64,
+      idleDelayMs: 250,
     });
   });
 
@@ -498,6 +501,76 @@ describe('a replacement worker', () => {
     );
 
     expect(both.map((info) => info.replacement)).toEqual([false, false]);
+  });
+});
+
+// A worker told it is idle warms up until a job arrives, so its job is quicker (#157).
+describe('an idle worker', () => {
+  type WarmUpState = { state: string; before: number; after: number };
+  const warmUpState = (pool: WorkerPool, client: string, waitMs = 0) =>
+    pool.run<WarmUpState>(client, 'warmUpState', waitMs);
+
+  test('is told so once the pool has been quiet, and warms up', async () => {
+    const pool = makePool({ handlers: WARM_UP_HANDLERS, size: 1, idleDelayMs: 50 });
+    await expect.poll(() => pool.warm).toBe(true);
+    // 100 steps of 10 ms, after the 50 ms delay.
+    await sleep(2_500);
+
+    await expect(warmUpState(pool, 'a')).resolves.toMatchObject({ state: 'finished' });
+  });
+
+  test('is not told before the pool has been quiet for the delay', async () => {
+    const pool = makePool({ handlers: WARM_UP_HANDLERS, size: 1, idleDelayMs: 2_000 });
+    await expect.poll(() => pool.warm).toBe(true);
+
+    await expect(warmUpState(pool, 'a', 300)).resolves.toMatchObject({ state: 'not started' });
+  });
+
+  test('handed a job before it is ready, never warms up', async () => {
+    const pool = makePool({ handlers: WARM_UP_HANDLERS, size: 1, idleDelayMs: 0 });
+
+    // Sent at once: the worker is still loading its handlers.
+    await expect(warmUpState(pool, 'a', 300)).resolves.toMatchObject({ state: 'not started' });
+  });
+
+  test('is not told while another worker runs a job', async () => {
+    const pool = makePool({ handlers: WARM_UP_HANDLERS, size: 2, idleDelayMs: 0 });
+    const open = gate();
+    const running = pool.run('a', 'gate', open.payload);
+    await expect.poll(() => pool.warm).toBe(true);
+    await sleep(300);
+
+    await expect(warmUpState(pool, 'b')).resolves.toMatchObject({ state: 'not started' });
+    open.open();
+    await expect(running).resolves.toBe('open');
+  });
+
+  test('stops warming up at the next step once a job arrives', async () => {
+    const pool = makePool({ handlers: WARM_UP_HANDLERS, size: 1, idleDelayMs: 0 });
+    await expect.poll(() => pool.warm).toBe(true);
+    // Partway through its 100 steps of 10 ms.
+    await sleep(300);
+
+    const { state, before, after } = await warmUpState(pool, 'a', 200);
+
+    expect(before).toBeGreaterThan(0);
+    expect(before).toBeLessThan(100);
+    // No step ran while the job waited 200 ms, and the warm-up was ended.
+    expect(after).toBe(before);
+    expect(state).toBe('stopped');
+  });
+
+  test('whose warm-up fails is ended, which counts as a startup failure', async () => {
+    const pool = makePool({
+      handlers: FAILING_WARM_UP_HANDLERS,
+      size: 1,
+      idleDelayMs: 0,
+      startupBackoffMs: 60_000,
+    });
+    await expect.poll(() => pool.workers, { timeout: 5_000 }).toBe(0);
+    await sleep(300);
+
+    expect(pool.spawned).toBe(1);
   });
 });
 

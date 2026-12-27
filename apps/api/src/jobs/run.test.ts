@@ -5,7 +5,9 @@ import {
   runJob,
   serve,
   startWorker,
+  warmUpUntil,
   type JobHandlers,
+  type WarmUp,
   type WorkerMessage,
 } from './run.ts';
 import { handlers as apiHandlers } from './handlers.ts';
@@ -135,6 +137,139 @@ describe('serve', () => {
   });
 });
 
+/** A warm-up whose steps note their names in `log`, and which notes when it is ended. */
+function loggedWarmUp(log: string[], during: Record<string, () => void> = {}): WarmUp {
+  return async function* () {
+    try {
+      for (const name of ['one', 'two', 'three']) {
+        log.push(name);
+        during[name]?.();
+        yield;
+      }
+    } finally {
+      log.push('ended');
+    }
+  };
+}
+
+describe('warmUpUntil', () => {
+  test('runs every step in order', async () => {
+    const log: string[] = [];
+    await warmUpUntil(loggedWarmUp(log), () => false);
+    expect(log).toEqual(['one', 'two', 'three', 'ended']);
+  });
+
+  test('stops before the next step once it is told to, and ends the warm-up', async () => {
+    const log: string[] = [];
+    await warmUpUntil(loggedWarmUp(log), () => log.includes('two'));
+    expect(log).toEqual(['one', 'two', 'ended']);
+  });
+
+  test('passes on a step that throws', async () => {
+    const failing: WarmUp = async function* () {
+      yield;
+      throw new Error('the warm-up failed');
+    };
+    await expect(warmUpUntil(failing, () => false)).rejects.toThrow('the warm-up failed');
+  });
+});
+
+describe('serve with a warm-up', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function channel() {
+    const { port1, port2 } = new MessageChannel();
+    const next = () =>
+      new Promise<WorkerMessage>((resolve) => {
+        port1.once('message', (message: WorkerMessage) => resolve(message));
+      });
+    const close = () => {
+      port1.close();
+      port2.close();
+    };
+    return { port1, port2, next, close };
+  }
+
+  test('warms up once told it is idle', async () => {
+    const { port1, port2, next, close } = channel();
+    const log: string[] = [];
+    const ready = next();
+    serve(port2, handlers, loggedWarmUp(log));
+    await ready;
+    expect(log).toEqual([]);
+
+    port1.postMessage({ idle: true });
+    await vi.waitFor(() => expect(log).toEqual(['one', 'two', 'three', 'ended']));
+    close();
+  });
+
+  test('a job that arrives during the warm-up stops it at the next step', async () => {
+    const { port1, port2, next, close } = channel();
+    const log: string[] = [];
+    // The job is posted while the first step holds the thread, as a real job would arrive.
+    const warmUp = loggedWarmUp(log, {
+      one: () => port1.postMessage({ id: 12, kind: 'double', payload: 2 }),
+    });
+    const ready = next();
+    serve(port2, handlers, warmUp);
+    await ready;
+
+    const answer = next();
+    port1.postMessage({ idle: true });
+
+    await expect(answer).resolves.toEqual({ id: 12, ok: true, result: 4 });
+    await vi.waitFor(() => expect(log).toEqual(['one', 'ended']));
+    close();
+  });
+
+  test('told it is idle after its job has arrived, does not warm up', async () => {
+    const { port1, port2, next, close } = channel();
+    const log: string[] = [];
+    const ready = next();
+    serve(port2, handlers, loggedWarmUp(log));
+    await ready;
+
+    const answer = next();
+    port1.postMessage({ id: 13, kind: 'double', payload: 3 });
+    port1.postMessage({ idle: true });
+    await expect(answer).resolves.toEqual({ id: 13, ok: true, result: 6 });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(log).toEqual([]);
+    close();
+  });
+
+  test('told it is idle with no warm-up, carries on serving', async () => {
+    const { port1, port2, next, close } = channel();
+    const ready = next();
+    serve(port2, handlers);
+    await ready;
+
+    port1.postMessage({ idle: true });
+    const answer = next();
+    port1.postMessage({ id: 14, kind: 'double', payload: 5 });
+    await expect(answer).resolves.toEqual({ id: 14, ok: true, result: 10 });
+    close();
+  });
+
+  test('a warm-up that fails ends the worker', async () => {
+    const { port1, port2, next, close } = channel();
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+    const failing: WarmUp = async function* () {
+      yield;
+      throw new Error('the warm-up failed');
+    };
+    const ready = next();
+    serve(port2, handlers, failing);
+    await ready;
+
+    port1.postMessage({ idle: true });
+    await vi.waitFor(() => expect(exit).toHaveBeenCalledExactlyOnceWith(1));
+    close();
+  });
+});
+
 describe('startWorker', () => {
   test('loads the handlers module named in its data, then serves them on its port', async () => {
     const { port1, port2 } = new MessageChannel();
@@ -149,6 +284,28 @@ describe('startWorker', () => {
     const answer = next();
     port1.postMessage({ id: 11, kind: 'echo', payload: 'loaded' });
     await expect(answer).resolves.toEqual({ id: 11, ok: true, result: 'loaded' });
+    port1.close();
+    port2.close();
+  });
+
+  test('serves the warm-up the module exports', async () => {
+    const { port1, port2 } = new MessageChannel();
+    const next = () =>
+      new Promise<WorkerMessage>((resolve) => {
+        port1.once('message', (message: WorkerMessage) => resolve(message));
+      });
+    const ready = next();
+    await startWorker(port2, { handlers: new URL('./warmUpJobs.ts', import.meta.url).href });
+    await ready;
+
+    port1.postMessage({ idle: true });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const answer = next();
+    port1.postMessage({ id: 15, kind: 'warmUpState', payload: 0 });
+    // It had taken steps, and the job ended it.
+    const { result } = (await answer) as { result: { state: string; before: number } };
+    expect(result.before).toBeGreaterThan(0);
+    expect(result.state).toBe('stopped');
     port1.close();
     port2.close();
   });

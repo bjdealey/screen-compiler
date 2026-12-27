@@ -20,29 +20,45 @@ describe('loading the handlers', () => {
 
   async function load(replacement: boolean) {
     const request = {};
-    const spies = { analyze: vi.fn(), format: vi.fn(), parse: vi.fn() };
+    const steps: string[] = [];
+    async function* warmUpExport(): AsyncGenerator<void, void> {
+      steps.push('analysis');
+      yield;
+      steps.push('format');
+      yield;
+      steps.push('check');
+    }
+    const spies = { analyze: vi.fn(), parse: vi.fn() };
     vi.resetModules();
     vi.doMock('node:worker_threads', () => ({ workerData: { replacement } }));
     vi.doMock('../analyze/index.ts', () => ({ analyze: spies.analyze, WARM_UP_REQUEST: request }));
     vi.doMock('../analyze/host.ts', () => ({ createAnalysisProgram: spies.parse }));
-    vi.doMock('../export/index.ts', () => ({ exportJob: vi.fn(), warmUpExport: spies.format }));
-    await import('./handlers.ts');
-    return { request, ...spies };
+    vi.doMock('../export/index.ts', () => ({ exportJob: vi.fn(), warmUpExport }));
+    const module = await import('./handlers.ts');
+    return { request, steps, warmUpExport, warmUp: module.warmUp, ...spies };
   }
 
-  test('in a poolâ€™s first workers runs a whole analysis and a format', async () => {
-    const { request, analyze, format } = await load(false);
+  test('in a pool’s first workers runs a whole analysis and a whole export', async () => {
+    const { request, analyze, steps, warmUp } = await load(false);
 
     expect(analyze).toHaveBeenCalledExactlyOnceWith(request);
-    expect(format).toHaveBeenCalledOnce();
+    expect(steps).toEqual(['analysis', 'format', 'check']);
+    // There's nothing left to warm up once it is ready.
+    expect(warmUp).toBeUndefined();
   });
 
   test('in a replacement only parses the types its job needs, without checking or formatting', async () => {
-    const { request, analyze, format, parse } = await load(true);
+    const { request, analyze, steps, parse } = await load(true);
 
     expect(parse).toHaveBeenCalledExactlyOnceWith(request);
     expect(analyze).not.toHaveBeenCalled();
-    expect(format).not.toHaveBeenCalled();
+    expect(steps).toEqual([]);
+  });
+
+  test('in a replacement leaves the export warm-up for when it is ready and idle (#157)', async () => {
+    const { warmUp, warmUpExport } = await load(true);
+
+    expect(warmUp).toBe(warmUpExport);
   });
 
   // An `import` of TypeScript's CommonJS makes Node parse all of it to tell what kind of module

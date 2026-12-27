@@ -140,7 +140,11 @@ describe('the warm-up analysis', () => {
   test('runs when a worker loads the handlers, before it can say it is ready', async () => {
     const analyzed = vi.fn<(request: AnalyzeRequest) => void>();
     vi.resetModules();
-    vi.doMock('./analyze/index.ts', () => ({ analyze: analyzed, WARM_UP_REQUEST }));
+    // The rest of the module stays real: the warm-up export that follows reads components with it.
+    vi.doMock('./analyze/index.ts', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('./analyze/index.ts')>()),
+      analyze: analyzed,
+    }));
 
     await import('./jobs/handlers.ts');
 

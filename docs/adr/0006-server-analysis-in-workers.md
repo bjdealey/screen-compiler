@@ -28,6 +28,9 @@ The API is public with no sign-in (ADR-0003), and CONSTRAINTS.md caps each job a
   so a deploy whose workers can't start is never promoted.
 - Each worker loads `@types/react` once. It builds a fresh in-memory compiler host for each
   request from the request's files, and keeps nothing afterwards.
+- A worker that replaces a used one loads only TypeScript's libs and React's types before it
+  takes a job. Once the pool has had no job for 250 ms, a ready worker warms up with an export
+  of a built-in screen, and a job that arrives stops it at the next step.
 - The server **parses, compiles, type-checks and formats** uploaded code. It never imports,
   `eval`s or `require`s it. The parity and compile tests run fixture code in Vitest, never
   uploaded code.
@@ -55,3 +58,4 @@ The API is public with no sign-in (ADR-0003), and CONSTRAINTS.md caps each job a
 ## Amendments
 
 - 2026-12-27: The `/healthz` bullet said the pool waits to finish a warm-up job. As built (`apps/api/src/jobs/pool.ts`, `warm`), it reports ready once all workers have loaded their handlers, with no warm-up job; the bullet now says so. The decision is unchanged: a deploy whose workers can't start is never promoted.
+- 2026-12-27: Added the replacement warm-up bullet (#157). Verify timed exports over their 1.5 s budget on staging, because each replacement ran its export's analysis, format and type check cold. The decision is unchanged.
